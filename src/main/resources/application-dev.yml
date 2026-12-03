@@ -1,0 +1,4 @@
+logging:
+  level:
+    com.bookstore: DEBUG
+    org.springframework.modulith: INFO

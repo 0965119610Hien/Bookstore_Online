@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: bookstore
+  profiles:
+    default: dev
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/bookstore}
+    username: ${DB_USER:bookstore}
+    password: ${DB_PASSWORD:bookstore}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # schema do Flyway quản lý, Hibernate chỉ kiểm tra
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    create-schemas: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:change-me-change-me-change-me-change-me-32b}   # >= 32 byte; đặt biến môi trường khi chạy thật
+    access-ttl: 15m
+    refresh-ttl: 7d
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

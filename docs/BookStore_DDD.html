@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Web bán sách online – Thiết kế DDD</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--mut:#667085;--line:#e3e6ec;--acc:#2563eb}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.55 system-ui,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:18px 28px 0;background:#fff;border-bottom:1px solid var(--line)}
+h1{margin:0 0 4px;font-size:20px}
+header p{margin:0 0 12px;color:var(--mut)}
+nav{display:flex;gap:4px;flex-wrap:wrap;position:sticky;top:0;background:#fff;z-index:5}
+nav button{border:0;background:none;padding:10px 14px;font:inherit;cursor:pointer;color:var(--mut);border-bottom:3px solid transparent}
+nav button.on{color:var(--acc);border-color:var(--acc);font-weight:600}
+main{padding:22px 28px;max-width:1200px;margin:auto}
+section{display:none}section.on{display:block}
+h2{font-size:17px;margin:26px 0 10px}h2:first-child{margin-top:0}
+h3{font-size:14px;margin:14px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f0f2f6;font-weight:600}
+code,pre{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
+code{background:#eef1f6;padding:1px 5px;border-radius:4px}
+pre{background:#10131a;color:#d7dbe6;padding:14px;border-radius:8px;overflow:auto;margin:0;line-height:1.5}
+.tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:11.5px;font-weight:600;margin-right:4px}
+.must{background:#fee2e2;color:#b91c1c}.should{background:#fef3c7;color:#92400e}.opt{background:#e0f2fe;color:#075985}
+.bad{color:#b91c1c}.ok{color:#15803d}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px;align-items:start}
+.panel{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;position:sticky;top:56px;font-size:13px}
+.panel h4{margin:0 0 6px;font-size:15px}
+.panel dt{font-weight:600;margin-top:8px;color:var(--mut);font-size:12px;text-transform:uppercase}
+.panel dd{margin:2px 0 0}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin:0 0 8px;align-items:center}
+.legend i{display:inline-block;width:30px;border-top:2px solid #475569;vertical-align:middle;margin-right:6px}
+.legend i.d{border-top-style:dashed;border-color:#d97706}
+svg text{font-family:system-ui,"Segoe UI",sans-serif}
+.node{cursor:pointer}.dim{opacity:.18}
+.svgwrap{overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px}
+.btn{border:1px solid var(--line);background:#fff;padding:6px 12px;border-radius:6px;cursor:pointer;font:inherit}
+.btn.p{background:var(--acc);color:#fff;border-color:var(--acc)}
+.note{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 12px;margin:10px 0;font-size:13px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:900px){.grid2,.two{grid-template-columns:1fr}.panel{position:static}}
+details{margin:6px 0}summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <h1>Web bán sách online – Phân tích &amp; thiết kế theo DDD</h1>
+  <p>Java 21 · Spring Boot 3 · PostgreSQL · Modular Monolith + Hexagonal · Thanh toán chỉ bằng tiền mặt (COD)</p>
+  <nav id="nav"></nav>
+</header>
+<main>
+
+<!-- ============ TAB 1 ============ -->
+<section id="t1">
+<h2>1. Review bản draft: các điểm cần sửa</h2>
+<div class="card">
+<table>
+<tr><th style="width:24%">Trong draft</th><th style="width:34%">Vấn đề</th><th>Đề xuất sửa</th></tr>
+<tr><td>"Chốt 3 role" nhưng liệt kê 5 dòng</td><td>Mâu thuẫn. <b>Guest</b> không phải role: không có tài khoản, không có JWT.</td><td><b>4 role có tài khoản</b>: <code>ADMIN</code>, <code>SALES_STAFF</code>, <code>CUSTOMER</code>, <code>SHIPPER</code>. Guest là người dùng ẩn danh (chưa xác thực), chỉ được các API công khai.</td></tr>
+<tr><td>"Quản lý thông tin user" và "Quản lý tài khoản" (2 mục)</td><td>Trùng lặp, trộn hai mối quan tâm khác nhau.</td><td>Tách 2 bounded context: <code>identity</code> (email, mật khẩu, role, trạng thái, token) và <code>profile</code> (họ tên, SĐT, sổ địa chỉ). Admin quản tài khoản; người dùng tự sửa hồ sơ của mình.</td></tr>
+<tr><td>JWT (expired, refresh)</td><td>Thiếu chi tiết: thu hồi token, đăng xuất, khóa tài khoản.</td><td>Access token ngắn (15 phút), refresh token dài (7 ngày) lưu <b>dạng băm</b> trong DB, <b>xoay vòng</b> mỗi lần refresh, có <code>revoked_at</code>. Khóa tài khoản thì thu hồi toàn bộ refresh token.</td></tr>
+<tr><td>"Quản lý sách → Quản lý kho"</td><td>Danh mục sách và tồn kho thay đổi vì lý do khác nhau, bởi người khác nhau. Gộp lại làm Book phình to và khó đảm bảo đúng số lượng khi nhiều người đặt cùng lúc.</td><td>Tách <code>catalog</code> (thông tin, giá) và <code>inventory</code> (tồn, giữ chỗ, sổ nhập xuất). Tồn kho có <b>giữ chỗ (reservation)</b> khi đặt đơn.</td></tr>
+<tr><td>Vòng đời đơn: Đặt hàng → chờ xử lý/reject → xác nhận → vận chuyển → thành công/trả hàng/thất bại</td><td>Thiếu: khách tự hủy, hoàn kho khi đơn không thành, ai được chuyển trạng thái nào. "Đặt hàng" và "chờ xử lý" là một trạng thái.</td><td>8 trạng thái: <code>PENDING, REJECTED, CANCELLED, CONFIRMED, SHIPPING, DELIVERED, RETURNED, FAILED</code>. Mỗi bước gắn với một actor, ghi lịch sử, và kích hoạt giữ/nhả/hoàn kho (xem tab 3).</td></tr>
+<tr><td>"Trả hàng" và "Thất bại"</td><td>Hai kết cục này dễ lẫn nhau vì chưa nói rõ ai quyết định và vì sao.</td><td><b>Đã chốt:</b> <code>RETURNED</code> = <b>khách không hài lòng với sách</b>, bắt buộc có lý do của khách (shipper ghi nhận). <code>FAILED</code> = <b>NVBH quyết định không giao thành công</b> vì lý do riêng của cửa hàng, bắt buộc ghi lý do. Cả hai đều nhập lại kho và hủy khoản thu tiền mặt.</td></tr>
+<tr><td>(Không có)</td><td>Thiếu <b>giỏ hàng</b>, <b>giao hàng</b> như một nghiệp vụ riêng, <b>thanh toán</b>.</td><td>Thêm Cart (trong <code>ordering</code>), module <code>delivery</code> (chuyến giao, shipper), module <code>payment</code> (tiền mặt: thu hộ, nộp lại cửa hàng).</td></tr>
+<tr><td>Thanh toán</td><td>Draft không nói. Yêu cầu mới: chỉ tiền mặt.</td><td><b>COD</b>: shipper thu tiền khi giao thành công, sau đó nộp về cửa hàng; NVBH xác nhận đã nhận (<code>PENDING → COLLECTED → REMITTED</code>). Cột <code>method</code> chỉ có giá trị <code>CASH</code>, nhưng code dùng Strategy để sau này thêm phương thức khác mà không sửa Order.</td></tr>
+<tr><td>Bình luận / Đánh giá</td><td>Ai được đánh giá? Bao nhiêu lần?</td><td>Chỉ khách đã nhận hàng (<code>DELIVERED</code>) mới đánh giá, <b>mỗi dòng đơn một lần</b>. NVBH và Admin có quyền xem mọi đánh giá và ẩn/hiện đánh giá vi phạm (bắt buộc lý do, lưu người thực hiện). Điểm trung bình lưu sẵn ở Book để danh sách sách hiển thị nhanh.</td></tr>
+<tr><td>"NVBH: view được hóa đơn xử lý"</td><td>Chỉ xem chưa đủ; ai xác nhận/từ chối và phân shipper?</td><td>NVBH: xem hàng đợi đơn, <b>xác nhận/từ chối (có lý do)</b>, <b>phân công shipper</b>, <b>đánh dấu giao thất bại (có lý do)</b>, xác nhận tiền shipper nộp, <b>kiểm duyệt đánh giá</b>.</td></tr>
+<tr><td>"Dashboard/admin"</td><td>Dashboard đọc từ mọi module, dễ kéo phụ thuộc ngược.</td><td>Module <code>dashboard</code> chỉ <b>đọc</b>, đi qua các <code>StatsPort</code>, không có aggregate riêng, không module nào phụ thuộc vào nó.</td></tr>
+</table>
+</div>
+
+<h2>Phân quyền đã chốt (đề xuất)</h2>
+<div class="card">
+<table>
+<tr><th>Chức năng</th><th>Guest</th><th>Customer</th><th>Sales staff</th><th>Shipper</th><th>Admin</th></tr>
+<tr><td>Xem/tìm sách, xem đánh giá</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>Đăng ký, đăng nhập</td><td>✔</td><td colspan="4" style="text-align:center;color:#667085">(đã có tài khoản)</td></tr>
+<tr><td>Sửa hồ sơ, sổ địa chỉ của mình</td><td></td><td>✔</td><td>✔</td><td>✔</td><td>✔</td></tr>
+<tr><td>Giỏ hàng, đặt đơn, hủy đơn <i>(khi PENDING)</i>, xem đơn của mình</td><td></td><td>✔</td><td></td><td></td><td></td></tr>
+<tr><td>Viết đánh giá <i>(sau DELIVERED)</i></td><td></td><td>✔</td><td></td><td></td><td></td></tr>
+<tr><td>Quản lý sách, nhập/xuất kho</td><td></td><td></td><td>✔</td><td></td><td>✔</td></tr>
+<tr><td>Xem hàng đợi đơn, xác nhận/từ chối, phân shipper, đánh dấu FAILED (kèm lý do)</td><td></td><td></td><td>✔</td><td></td><td>✔</td></tr>
+<tr><td>Xem đơn được giao, cập nhật SHIPPING/DELIVERED/RETURNED (kèm lý do của khách), thu tiền</td><td></td><td></td><td></td><td>✔</td><td></td></tr>
+<tr><td>Xác nhận tiền shipper đã nộp</td><td></td><td></td><td>✔</td><td></td><td>✔</td></tr>
+<tr><td>CRUD tài khoản, khóa/mở, đổi role</td><td></td><td></td><td></td><td></td><td>✔</td></tr>
+<tr><td>Xem mọi đánh giá, ẩn/hiện đánh giá vi phạm (kèm lý do)</td><td></td><td></td><td>✔</td><td></td><td>✔</td></tr>
+<tr><td>Dashboard</td><td></td><td></td><td></td><td></td><td>✔</td></tr>
+</table>
+<div class="note">Đã chốt: <b>kho do Admin và NVBH cùng quản lý</b>; <b>NVBH chọn shipper</b> khi xác nhận đơn; <b>NVBH đánh dấu FAILED</b>, shipper chỉ ghi nhận RETURNED (kèm lý do khách).</div>
+</div>
+
+<h2>Ngôn ngữ chung (Ubiquitous Language)</h2>
+<div class="card">
+<table>
+<tr><th>Tiếng Việt</th><th>Tên trong code</th><th>Ghi chú</th></tr>
+<tr><td>Tài khoản</td><td><code>Account</code></td><td>Đăng nhập; không chứa họ tên</td></tr>
+<tr><td>Hồ sơ</td><td><code>UserProfile</code>, <code>Address</code></td><td>Khóa tham chiếu là <code>accountId</code></td></tr>
+<tr><td>Đầu sách</td><td><code>Book</code></td><td>Mỗi ISBN một Book (không tách bản in)</td></tr>
+<tr><td>Tồn kho / Giữ chỗ / Phiếu nhập xuất</td><td><code>StockItem</code> / <code>StockReservation</code> / <code>StockMovement</code></td><td>Có sẵn = <code>onHand − reserved</code></td></tr>
+<tr><td>Giỏ hàng / Đơn hàng / Dòng đơn</td><td><code>Cart</code> / <code>Order</code> / <code>OrderLine</code></td><td>Dòng đơn lưu <b>ảnh chụp</b> tên và giá lúc đặt</td></tr>
+<tr><td>Chuyến giao</td><td><code>Delivery</code></td><td>Mỗi đơn đã xác nhận có đúng một Delivery</td></tr>
+<tr><td>Thu tiền mặt</td><td><code>CashPayment</code></td><td>Số tiền thu hộ (COD), nộp lại cửa hàng</td></tr>
+<tr><td>Đánh giá</td><td><code>Review</code></td><td>Gắn với dòng đơn đã giao</td></tr>
+</table>
+</div>
+</section>
+
+<!-- ============ TAB 2 ============ -->
+<section id="t2">
+<h2>2. Sơ đồ module toàn hệ thống</h2>
+<p style="color:var(--mut);margin-top:0">Mỗi module là một Bounded Context. Bấm vào module để xem aggregate, cổng công khai, sự kiện và bảng sở hữu. Rê chuột để làm nổi các quan hệ liên quan.</p>
+<div class="legend"><span><i></i>gọi trực tiếp qua cổng công khai (đồng bộ, cùng giao dịch)</span><span><i class="d"></i>sự kiện miền (mũi tên chỉ từ bên phát sang bên nghe)</span></div>
+<div class="grid2">
+  <div class="svgwrap"><svg id="mg" viewBox="0 0 1100 610" style="width:100%;min-width:760px;height:auto;display:block"></svg></div>
+  <div class="panel" id="mpanel"><i style="color:var(--mut)">Chọn một module.</i></div>
+</div>
+<div class="card" style="margin-top:16px">
+<h3>Quy tắc phụ thuộc</h3>
+<ul style="margin:6px 0 0 18px;padding:0">
+<li>Đồng bộ chỉ đi <b>một chiều</b>, không có vòng. Thứ tự: <code>catalog, identity, profile</code> → <code>inventory</code> → <code>ordering</code> → <code>review</code>.</li>
+<li>Chiều ngược lại (ví dụ <code>delivery</code> báo cho <code>ordering</code>) <b>chỉ đi bằng sự kiện</b>, nên không tạo vòng phụ thuộc lúc biên dịch.</li>
+<li>Module chỉ lấy <b>id</b> của module khác, không lấy entity. Cần dữ liệu thì gọi <code>QueryPort</code> và nhận DTO/ảnh chụp.</li>
+<li><b>FK thật ở DB</b> để đảm bảo toàn vẹn, nhưng trong code entity JPA của module chỉ giữ <code>UUID</code> của module khác (không <code>@ManyToOne</code> chéo module) và không JOIN bảng của module khác.</li>
+<li><code>identity</code> và <code>shared</code> xuyên suốt: bộ lọc JWT chạy trước mọi API, <code>shared</code> chỉ chứa kiểu nền (Money, DomainEvent…), không chứa nghiệp vụ.</li>
+<li>Dùng <b>Spring Modulith</b> (<code>ApplicationModules.verify()</code>) và ArchUnit trong test để bắt vi phạm ranh giới.</li>
+</ul>
+</div>
+</section>
+
+<!-- ============ TAB 3 ============ -->
+<section id="t3">
+<h2>3. Vòng đời đơn hàng &amp; sự kiện</h2>
+<div class="legend"><span><i></i>chuyển trạng thái (nhãn = ai thực hiện)</span></div>
+<div class="svgwrap"><svg id="os" viewBox="0 0 1000 360" style="width:100%;min-width:760px;height:auto;display:block"></svg></div>
+
+<h2>Tác động lên tồn kho và tiền</h2>
+<div class="card">
+<table>
+<tr><th>Chuyển trạng thái</th><th>Actor</th><th>Tồn kho</th><th>Tiền mặt (<code>CashPayment</code>)</th></tr>
+<tr><td>(đặt đơn) → PENDING</td><td>Customer</td><td>Giữ chỗ: <code>reserved += qty</code> (đồng bộ, cùng giao dịch)</td><td>–</td></tr>
+<tr><td>PENDING → REJECTED</td><td>Sales staff (bắt buộc lý do)</td><td>Nhả giữ chỗ</td><td>–</td></tr>
+<tr><td>PENDING / CONFIRMED → CANCELLED</td><td>Customer (khi PENDING) hoặc Sales staff</td><td>Nhả giữ chỗ</td><td>Hủy bản ghi (<code>VOIDED</code>) nếu đã tạo</td></tr>
+<tr><td>PENDING → CONFIRMED</td><td>Sales staff + chọn shipper</td><td>Giữ nguyên</td><td>Tạo <code>PENDING</code> với số tiền COD = tổng đơn</td></tr>
+<tr><td>CONFIRMED → SHIPPING</td><td>Shipper (nhận hàng đi giao)</td><td><b>Chốt xuất</b>: <code>onHand −= qty, reserved −= qty</code>, ghi <code>SALE_OUT</code></td><td>–</td></tr>
+<tr><td>SHIPPING → DELIVERED</td><td>Shipper</td><td>–</td><td><code>COLLECTED</code> (shipper đang giữ tiền)</td></tr>
+<tr><td>SHIPPING → RETURNED</td><td>Shipper ghi nhận, bắt buộc lý do của khách (không hài lòng với sách)</td><td>Nhập lại: <code>onHand += qty</code>, ghi <code>RETURN_IN</code></td><td><code>VOIDED</code></td></tr>
+<tr><td>SHIPPING → FAILED</td><td>Sales staff, bắt buộc lý do</td><td>Nhập lại: <code>onHand += qty</code>, ghi <code>RETURN_IN</code></td><td><code>VOIDED</code></td></tr>
+<tr><td>(sau DELIVERED) nộp tiền</td><td>Sales staff xác nhận</td><td>–</td><td><code>COLLECTED → REMITTED</code></td></tr>
+</table>
+<div class="note"><b>Vì sao giữ chỗ ngay khi đặt?</b> Hai khách cùng đặt cuốn cuối cùng thì chỉ một người thành công. Dùng câu lệnh nguyên tử <code>UPDATE stock_items SET reserved = reserved + :q WHERE book_id = :id AND on_hand - reserved &gt;= :q</code> (trả về 0 dòng thì hết hàng), kèm cột <code>version</code> cho các thao tác khác.<br><b>RETURNED khác FAILED ở đâu?</b> RETURNED do <b>khách</b> không hài lòng, shipper chỉ ghi nhận lý do. FAILED do <b>cửa hàng</b> (NVBH) quyết định, nên luồng đi từ ordering sang delivery chứ không phải ngược lại.</div>
+</div>
+
+<h2>Bảng sự kiện miền</h2>
+<div class="card">
+<table>
+<tr><th>Sự kiện</th><th>Bên phát</th><th>Bên nghe</th><th>Hiệu ứng</th></tr>
+<tr><td><code>AccountRegistered</code></td><td>identity</td><td>profile</td><td>Tạo hồ sơ rỗng cho tài khoản mới</td></tr>
+<tr><td><code>OrderConfirmed</code></td><td>ordering</td><td>delivery, payment</td><td>Tạo <code>Delivery</code> (kèm ảnh chụp địa chỉ, SĐT, tiền COD) và <code>CashPayment(PENDING)</code></td></tr>
+<tr><td><code>OrderRejected</code> / <code>OrderCancelled</code></td><td>ordering</td><td>inventory, delivery, payment</td><td>Nhả giữ chỗ; hủy chuyến giao; hủy bản ghi thu tiền</td></tr>
+<tr><td><code>DeliveryStarted</code></td><td>delivery</td><td>ordering</td><td>Order → SHIPPING</td></tr>
+<tr><td><code>OrderShipping</code></td><td>ordering</td><td>inventory</td><td>Chốt xuất kho (<code>SALE_OUT</code>)</td></tr>
+<tr><td><code>DeliveryCompleted</code></td><td>delivery</td><td>ordering, payment</td><td>Order → DELIVERED; <code>CashPayment</code> → COLLECTED</td></tr>
+<tr><td><code>DeliveryReturned</code></td><td>delivery</td><td>ordering, payment</td><td>Order → RETURNED (kèm lý do khách); <code>CashPayment</code> → VOIDED</td></tr>
+<tr><td><code>OrderReturned</code></td><td>ordering</td><td>inventory</td><td>Nhập lại kho (<code>RETURN_IN</code>)</td></tr>
+<tr><td><code>OrderFailed</code></td><td>ordering</td><td>inventory, delivery, payment</td><td>Nhập lại kho; <code>Delivery</code> → FAILED; <code>CashPayment</code> → VOIDED</td></tr>
+<tr><td><code>ReviewPublished</code> / <code>ReviewHidden</code></td><td>review</td><td>catalog</td><td>Tính lại <code>rating_avg</code>, <code>rating_count</code> của sách</td></tr>
+</table>
+<p style="color:var(--mut);margin:8px 0 0">Triển khai bằng <code>ApplicationEventPublisher</code> + <code>@ApplicationModuleListener</code> (Spring Modulith, chạy sau commit). Nếu cần chắc chắn không mất sự kiện, bật Event Publication Registry của Modulith (lưu sự kiện vào DB, tự gửi lại khi lỗi).</p>
+</div>
+</section>
+
+<!-- ============ TAB 4 ============ -->
+<section id="t4">
+<h2>4. Design pattern đề xuất</h2>
+<p style="color:var(--mut);margin-top:0"><span class="tag must">Nên có</span> gắn trực tiếp với một quy tắc nghiệp vụ · <span class="tag should">Khá nên</span>. Đã chốt 11 pattern, không có mục tùy chọn.</p>
+<div class="card"><table id="pat"></table></div>
+
+<h2>Ví dụ mã minh họa</h2>
+<div class="card">
+<details open><summary>State – OrderStatus tự biết chuyển đi đâu</summary>
+<pre>public enum OrderStatus {
+    PENDING, CONFIRMED, SHIPPING, DELIVERED, REJECTED, CANCELLED, RETURNED, FAILED;
+
+    private static final Map&lt;OrderStatus, Set&lt;OrderStatus&gt;&gt; NEXT = Map.of(
+        PENDING,   Set.of(CONFIRMED, REJECTED, CANCELLED),
+        CONFIRMED, Set.of(SHIPPING, CANCELLED),
+        SHIPPING,  Set.of(DELIVERED, RETURNED, FAILED));
+
+    public boolean canMoveTo(OrderStatus to) {
+        return NEXT.getOrDefault(this, Set.of()).contains(to);
+    }
+}
+
+public class Order extends AggregateRoot {          // trong ordering.domain
+    public void confirm(AccountId staff) {
+        moveTo(OrderStatus.CONFIRMED, staff, null);
+        register(new OrderConfirmed(id, deliveryInfo(), total));   // sự kiện miền
+    }
+    private void moveTo(OrderStatus to, AccountId actor, String reason) {
+        if (!status.canMoveTo(to))
+            throw new IllegalOrderTransition(status, to);
+        history.add(new StatusChange(status, to, actor, reason));
+        this.status = to;
+    }
+}</pre></details>
+<details><summary>Strategy – PaymentMethod (hiện chỉ có tiền mặt)</summary>
+<pre>public interface PaymentMethod {
+    PaymentMethodType type();
+    CashRule rule();                // quy tắc áp dụng cho phương thức này
+}
+@Component class CashPaymentMethod implements PaymentMethod { ... }
+
+@Service class PaymentMethodRegistry {            // thêm VNPay sau này chỉ cần thêm 1 bean
+    PaymentMethod of(PaymentMethodType t) { return byType.get(t); }
+}</pre></details>
+<details><summary>Observer – module khác lắng nghe, không bị gọi trực tiếp</summary>
+<pre>// inventory.application
+@Component
+class OrderEventsListener {
+    @ApplicationModuleListener
+    void on(OrderRejected e)  { reservations.release(e.orderId()); }
+    @ApplicationModuleListener
+    void on(OrderShipping e)  { reservations.commit(e.orderId()); }
+    @ApplicationModuleListener
+    void on(OrderReturned e)  { stock.restock(e.orderId()); }
+}</pre></details>
+<details><summary>Hexagonal – port ở domain, adapter ở infrastructure</summary>
+<pre>// domain: chỉ biết giao diện
+public interface OrderRepository { Optional&lt;Order&gt; findById(OrderId id); void save(Order o); }
+
+// infrastructure.persistence: biết JPA
+@Repository
+class JpaOrderRepository implements OrderRepository {
+    private final SpringDataOrderDao dao; private final OrderMapper mapper;
+    ...
+}</pre></details>
+</div>
+</section>
+
+<!-- ============ TAB 5 ============ -->
+<section id="t5">
+<h2>5. Cấu trúc thư mục (Spring Boot), chia 4 phần cho 4 người</h2>
+<div class="note">
+<b>Quy ước:</b> chia theo <b>module trước, tầng sau</b> (package-by-module). Gốc package của mỗi module chứa <b>hợp đồng công khai</b> (cổng, sự kiện, DTO); các package con là nội bộ. Spring Modulith coi package con là riêng tư, module khác không import được.<br>
+<b>Lưu ý đặt tên:</b> không thể đặt package là <code>interface</code> (từ khóa Java), nên tầng giao diện đặt là <code>web</code>.
+</div>
+<h2>Chia 4 phần cho 4 người</h2>
+<div class="card">
+<table>
+<tr><th style="width:8%">Phần</th><th style="width:15%">Module</th><th style="width:9%">Migration</th><th>Cung cấp cho người khác</th><th>Cần từ người khác (tạm dùng bản giả)</th></tr>
+<tr><td><b>1</b></td><td><code>shared</code>, <code>identity</code>, <code>profile</code> + khung dự án</td><td>V1, V2, V9</td><td>JWT filter, <code>@PreAuthorize</code> theo role, <code>CurrentUser</code>; sự kiện <code>AccountRegistered</code>; <code>AddressQueryPort</code>, <code>AccountQueryPort</code></td><td>Không phụ thuộc ai</td></tr>
+<tr><td><b>2</b></td><td><code>catalog</code>, <code>inventory</code>, <code>review</code></td><td>V3, V5, V8</td><td><code>BookQueryPort</code>, <code>StockReservationPort</code>, <code>BookStatsPort</code>, <code>StockStatsPort</code>; sự kiện <code>ReviewPublished</code>/<code>ReviewHidden</code></td><td><code>PurchaseVerifierPort</code> và các sự kiện <code>Order*</code> (phần 3)</td></tr>
+<tr><td><b>3</b></td><td><code>ordering</code></td><td>V4</td><td><code>PurchaseVerifierPort</code>, <code>OrderStatsPort</code>; sự kiện <code>OrderConfirmed/Rejected/Cancelled/Shipping/Returned/Failed</code></td><td><code>BookQueryPort</code>, <code>StockReservationPort</code> (phần 2); <code>AddressQueryPort</code>, <code>AccountQueryPort</code> (phần 1); sự kiện <code>Delivery*</code> (phần 4)</td></tr>
+<tr><td><b>4</b></td><td><code>delivery</code>, <code>payment</code>, <code>dashboard</code></td><td>V6, V7</td><td>Sự kiện <code>DeliveryStarted/Completed/Returned</code>; <code>CashStatsPort</code></td><td>Sự kiện <code>Order*</code> (phần 3); các <code>*StatsPort</code> (phần 2, 3) cho dashboard</td></tr>
+</table>
+<h3>Quy tắc để 4 người làm song song</h3>
+<ol style="margin:6px 0 0 18px;padding:0">
+<li><b>Tuần 0, cả nhóm cùng làm:</b> chốt "hợp đồng" gồm interface cổng, record sự kiện, DTO snapshot (đặt ở gốc package của module) và dựng sẵn các file migration V1–V9 từ DBML. Sau đó chỉ thêm, không đổi chữ ký mà không báo cả nhóm.</li>
+<li><b>Mỗi người chỉ sửa package module của mình.</b> Cần sửa module khác thì mở PR để chủ module duyệt (đặt <code>CODEOWNERS</code> theo thư mục module).</li>
+<li><b>Phụ thuộc chưa có thì dùng bản giả:</b> viết <code>Fake…Port</code> trong <code>src/test</code> (hoặc stub <code>@Profile("dev")</code>), bỏ đi khi module thật đã merge.</li>
+<li><b>Migration:</b> V1–V9 đã có tên cố định, mỗi người chỉ sửa file của mình đến lần merge đầu. Sau đó đổi schema bằng file mới đặt tên theo thời gian (<code>V202612031530__them_cot_x.sql</code>) để không trùng số phiên bản.</li>
+<li><b>CI chặn vi phạm ranh giới:</b> <code>ApplicationModules.verify()</code> và ArchUnit chạy trên mỗi PR, nên import chéo module sẽ bị đỏ ngay.</li>
+<li><b>Mốc tích hợp:</b> (a) phần 1 xong auth để mọi người có <code>CurrentUser</code>; (b) phần 2 và 1 xong cổng để phần 3 thay bản giả; (c) phần 3 xong sự kiện <code>Order*</code> để phần 4 và phần 2 nối vào; (d) cuối cùng dashboard nối các <code>StatsPort</code>.</li>
+</ol>
+<div class="note">Phần 3 (<code>ordering</code>) nặng nhất nhưng chỉ có một module; phần 4 có ba module nhưng nhẹ hơn, và dashboard làm cuối cùng nên người này có thể hỗ trợ phần 3 giữa chừng.</div>
+</div>
+
+<div class="card"><pre id="tree"></pre></div>
+
+<h2>Mỗi tầng chứa gì, được phép phụ thuộc gì</h2>
+<div class="card">
+<table>
+<tr><th>Tầng</th><th>Chứa</th><th>Được import</th><th>Không được import</th></tr>
+<tr><td><code>domain</code></td><td>Aggregate, Entity, Value Object, Domain Service, Domain Event, interface Repository</td><td>Chỉ <code>shared.domain</code> và JDK</td><td>Spring, JPA, Jackson, các tầng khác</td></tr>
+<tr><td><code>application</code></td><td>Use case (command/query handler), Facade, listener sự kiện, giao dịch <code>@Transactional</code></td><td><code>domain</code> của chính nó, cổng công khai của module khác</td><td><code>infrastructure</code>, <code>web</code></td></tr>
+<tr><td><code>infrastructure</code></td><td>Entity JPA, Spring Data DAO, adapter repository, adapter của cổng khác, cấu hình</td><td><code>domain</code>, <code>application</code></td><td><code>web</code></td></tr>
+<tr><td><code>web</code></td><td>REST controller, request/response DTO, validation đầu vào</td><td><code>application</code></td><td><code>domain</code> trực tiếp (đi qua use case)</td></tr>
+</table>
+<p style="color:var(--mut);margin:8px 0 0">Kiểm tra bằng ArchUnit: <code>layeredArchitecture()</code> cho các luật trên; <code>ModularityTests</code> gọi <code>ApplicationModules.of(BookstoreApplication.class).verify()</code>.</p>
+</div>
+
+<h2>Cổng công khai giữa các module (đặt ở gốc package module)</h2>
+<div class="card">
+<table>
+<tr><th>Cổng (nằm trong module)</th><th>Ai dùng</th><th>Việc làm</th></tr>
+<tr><td><code>catalog.BookQueryPort</code></td><td>ordering, inventory</td><td><code>findPrices(ids)</code>, <code>exists(id)</code> → trả <code>BookSnapshot</code></td></tr>
+<tr><td><code>inventory.StockReservationPort</code></td><td>ordering</td><td><code>reserve(orderId, lines)</code>, ném <code>OutOfStock</code> nếu thiếu</td></tr>
+<tr><td><code>identity.AccountQueryPort</code></td><td>ordering</td><td><code>isActiveShipper(id)</code>, <code>listShippers()</code>: NVBH chọn shipper khi xác nhận đơn</td></tr>
+<tr><td><code>profile.AddressQueryPort</code></td><td>ordering</td><td><code>findAddress(accountId, addressId)</code> → <code>AddressSnapshot</code></td></tr>
+<tr><td><code>ordering.PurchaseVerifierPort</code></td><td>review</td><td><code>hasDelivered(accountId, orderLineId)</code></td></tr>
+<tr><td><code>OrderStatsPort</code>, <code>StockStatsPort</code>, <code>BookStatsPort</code>, <code>CashStatsPort</code> (chủ module viết)</td><td>dashboard</td><td>Số liệu tổng hợp chỉ đọc: doanh thu, đơn theo trạng thái, sách bán chạy, tồn thấp, tiền shipper chưa nộp</td></tr>
+</table>
+</div>
+</section>
+
+<!-- ============ TAB 6 ============ -->
+<section id="t6">
+<h2>6. Cơ sở dữ liệu – mã DBML cho dbdiagram.io</h2>
+<div class="card">
+<p style="margin-top:0"><b>Cách dùng:</b> bấm <b>Sao chép</b> → mở <a href="https://dbdiagram.io/d" target="_blank" rel="noopener">dbdiagram.io/d</a> → dán vào khung bên trái. Cũng có file <code>bookstore.dbml</code> cùng thư mục với trang này.</p>
+<p style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn p" id="cp">Sao chép DBML</button><button class="btn" id="dl">Tải bookstore.dbml</button><span id="cpmsg" style="color:var(--mut);align-self:center"></span></p>
+<div class="note"><b>Nguyên tắc:</b> mỗi module có <b>schema PostgreSQL riêng</b> và sở hữu bảng của mình. <b>Mọi quan hệ đều là FK thật</b>. Đường nối <b style="color:#c0392b">đỏ</b> là FK chéo module (bảng module sau trỏ vào module trước), đường nối xám là FK trong cùng module. Tiền là <code>bigint</code> đơn vị VND.</div>
+<pre id="dbml" style="max-height:640px"></pre>
+</div>
+<h2>Điểm đáng chú ý trong lược đồ</h2>
+<div class="card"><ul style="margin:0 0 0 18px;padding:0">
+<li><code>order_items</code> lưu <code>title_snapshot</code>, <code>unit_price</code>: sách đổi giá hoặc đổi tên không làm đổi đơn cũ.</li>
+<li><code>orders</code> lưu ảnh chụp địa chỉ nhận hàng, không trỏ vào sổ địa chỉ: khách xóa địa chỉ thì đơn không đổi.</li>
+<li><code>stock_items</code>: ràng buộc <code>on_hand &gt;= reserved &gt;= 0</code> (thêm bằng <code>CHECK</code> trong migration; DBML không biểu diễn được). <code>stock_movements</code> chỉ thêm, không sửa, nên mọi thay đổi tồn đều truy được nguồn.</li>
+<li><code>cash_payments.order_id</code> và <code>deliveries.order_id</code> đều <code>unique</code>: mỗi đơn đúng một chuyến giao và một bản ghi thu tiền.</li>
+<li><code>reviews.order_item_id</code> <code>unique</code>: mỗi dòng đơn đã giao chỉ đánh giá một lần.</li>
+<li>Kiểm duyệt: ẩn đánh giá thì <code>status = HIDDEN</code> kèm <code>hidden_by</code>, <code>hidden_reason</code>; hiện lại thì xóa các trường đó. Mỗi lần đổi phát <code>ReviewHidden</code>/<code>ReviewPublished</code> để catalog tính lại điểm trung bình.</li>
+<li><b>Thứ tự migration theo hướng FK:</b> identity → profile → catalog → ordering → inventory → delivery → payment → review. Không có FK ngược nên không cần tạo bảng vòng vo.</li>
+<li>FK dùng <code>ON DELETE RESTRICT</code> (mặc định). Sách, tài khoản không xóa cứng mà đổi <code>status</code> (<code>HIDDEN</code>/<code>LOCKED</code>) để không làm hỏng đơn cũ.</li>
+<li><code>order_status_history</code> và <code>shared.audit_logs</code> phục vụ truy vết ai đã làm gì.</li>
+</ul></div>
+</section>
+
+</main>
+
+<script id="dbmlsrc" type="text/plain">
+// Web bán sách online - DDD modular monolith (PostgreSQL)
+// Tiền: bigint (VND). Thanh toán: chỉ CASH (COD).
+// Mọi quan hệ là FK thật. Đường nối ĐỎ = FK chéo module, xám = FK trong module.
+// Thứ tự tạo bảng: identity > profile > catalog > ordering > inventory > delivery > payment > review.
+
+Enum account_role { ADMIN SALES_STAFF CUSTOMER SHIPPER }
+Enum account_status { ACTIVE LOCKED }
+Enum book_status { ACTIVE HIDDEN }
+Enum stock_movement_type { IMPORT SALE_OUT RETURN_IN ADJUST }
+Enum reservation_status { HELD COMMITTED RELEASED }
+Enum order_status { PENDING REJECTED CANCELLED CONFIRMED SHIPPING DELIVERED RETURNED FAILED }
+Enum payment_method { CASH }
+Enum delivery_status { AWAITING_PICKUP IN_TRANSIT DELIVERED RETURNED FAILED CANCELLED }
+Enum cash_status { PENDING COLLECTED REMITTED VOIDED }
+Enum review_status { VISIBLE HIDDEN }
+
+// ===================== identity =====================
+Table identity.accounts {
+  id uuid [pk]
+  email varchar(255) [not null, unique]
+  password_hash varchar(100) [not null, note: 'bcrypt/argon2']
+  role account_role [not null]
+  status account_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'Một tài khoản một role. Guest không có tài khoản.'
+}
+
+Table identity.refresh_tokens {
+  id uuid [pk]
+  account_id uuid [not null]
+  token_hash varchar(64) [not null, unique, note: 'SHA-256 của token, không lưu token gốc']
+  expires_at timestamptz [not null]
+  revoked_at timestamptz
+  replaced_by uuid [note: 'token mới khi xoay vòng']
+  user_agent varchar(255)
+  created_at timestamptz [not null]
+  indexes { account_id }
+}
+
+// ===================== profile =====================
+Table profile.user_profiles {
+  id uuid [pk]
+  account_id uuid [not null, unique, note: 'id dùng chung để các module khác tham chiếu người dùng']
+  full_name varchar(150) [not null]
+  phone varchar(20)
+  birthday date
+  avatar_url varchar(500)
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table profile.addresses {
+  id uuid [pk]
+  profile_id uuid [not null]
+  receiver_name varchar(150) [not null]
+  receiver_phone varchar(20) [not null]
+  province varchar(100) [not null]
+  district varchar(100) [not null]
+  ward varchar(100) [not null]
+  street varchar(255) [not null]
+  is_default boolean [not null, default: false]
+}
+
+// ===================== catalog =====================
+Table catalog.authors {
+  id uuid [pk]
+  name varchar(150) [not null]
+  bio text
+}
+
+Table catalog.publishers {
+  id uuid [pk]
+  name varchar(150) [not null, unique]
+}
+
+Table catalog.categories {
+  id uuid [pk]
+  parent_id uuid
+  name varchar(100) [not null]
+  slug varchar(120) [not null, unique]
+}
+
+Table catalog.books {
+  id uuid [pk]
+  isbn varchar(20) [not null, unique]
+  title varchar(255) [not null]
+  slug varchar(280) [not null, unique]
+  description text
+  price bigint [not null, note: 'VND, > 0']
+  cover_url varchar(500)
+  publisher_id uuid
+  publish_year smallint
+  pages int
+  status book_status [not null, default: 'ACTIVE']
+  rating_avg numeric(2,1) [not null, default: 0, note: 'cập nhật qua sự kiện ReviewPublished']
+  rating_count int [not null, default: 0]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes { title }
+}
+
+Table catalog.book_authors {
+  book_id uuid [not null]
+  author_id uuid [not null]
+  indexes { (book_id, author_id) [pk] }
+}
+
+Table catalog.book_categories {
+  book_id uuid [not null]
+  category_id uuid [not null]
+  indexes { (book_id, category_id) [pk] }
+}
+
+// ===================== inventory =====================
+Table inventory.stock_items {
+  book_id uuid [pk, note: 'tham chiếu logic tới catalog.books']
+  on_hand int [not null, default: 0, note: 'CHECK on_hand >= reserved AND reserved >= 0']
+  reserved int [not null, default: 0]
+  version int [not null, default: 0, note: 'optimistic lock']
+  updated_at timestamptz [not null]
+}
+
+Table inventory.stock_reservations {
+  id uuid [pk]
+  order_id uuid [not null]
+  book_id uuid [not null]
+  quantity int [not null]
+  status reservation_status [not null, default: 'HELD']
+  created_at timestamptz [not null]
+  indexes { order_id }
+}
+
+Table inventory.stock_movements {
+  id uuid [pk]
+  book_id uuid [not null]
+  type stock_movement_type [not null]
+  quantity int [not null, note: 'luôn dương; chiều do type quyết định']
+  reference_type varchar(30) [note: 'ORDER | SUPPLIER_RECEIPT | MANUAL']
+  reference_id varchar(64)
+  note varchar(255)
+  created_by uuid
+  created_at timestamptz [not null]
+  Note: 'Sổ cái chỉ thêm, không sửa/xóa.'
+  indexes { (book_id, created_at) }
+}
+
+// ===================== ordering =====================
+Table ordering.carts {
+  id uuid [pk]
+  user_id uuid [not null, unique]
+  updated_at timestamptz [not null]
+}
+
+Table ordering.cart_items {
+  id uuid [pk]
+  cart_id uuid [not null]
+  book_id uuid [not null]
+  quantity int [not null]
+  indexes { (cart_id, book_id) [unique] }
+}
+
+Table ordering.orders {
+  id uuid [pk]
+  order_no varchar(20) [not null, unique]
+  customer_id uuid [not null]
+  status order_status [not null]
+  payment_method payment_method [not null, default: 'CASH']
+  receiver_name varchar(150) [not null]
+  receiver_phone varchar(20) [not null]
+  shipping_address varchar(500) [not null, note: 'ảnh chụp lúc đặt']
+  subtotal bigint [not null]
+  shipping_fee bigint [not null, default: 0]
+  total bigint [not null, note: 'số tiền thu COD']
+  note varchar(500)
+  reason varchar(500) [note: 'từ chối/hủy (Sales, Customer), trả (lý do khách), thất bại (lý do NVBH)']
+  handled_by uuid [note: 'nhân viên xác nhận/từ chối/đánh dấu thất bại']
+  placed_at timestamptz [not null]
+  confirmed_at timestamptz
+  delivered_at timestamptz
+  version int [not null, default: 0]
+  indexes {
+    (customer_id, placed_at)
+    (status, placed_at)
+  }
+}
+
+Table ordering.order_items {
+  id uuid [pk]
+  order_id uuid [not null]
+  book_id uuid [not null]
+  title_snapshot varchar(255) [not null]
+  unit_price bigint [not null, note: 'giá lúc đặt']
+  quantity int [not null]
+  line_total bigint [not null]
+}
+
+Table ordering.order_status_history {
+  id uuid [pk]
+  order_id uuid [not null]
+  from_status order_status
+  to_status order_status [not null]
+  actor_id uuid
+  actor_role account_role
+  reason varchar(500)
+  created_at timestamptz [not null]
+  indexes { order_id }
+}
+
+// ===================== delivery =====================
+Table delivery.deliveries {
+  id uuid [pk]
+  order_id uuid [not null, unique]
+  shipper_id uuid [not null, note: 'NVBH chọn khi xác nhận đơn']
+  status delivery_status [not null, default: 'AWAITING_PICKUP']
+  receiver_name varchar(150) [not null]
+  receiver_phone varchar(20) [not null]
+  address varchar(500) [not null]
+  cod_amount bigint [not null]
+  return_reason varchar(500) [note: 'lý do khách không hài lòng, khi RETURNED']
+  assigned_at timestamptz [not null]
+  delivered_at timestamptz
+  indexes { (shipper_id, status) }
+}
+
+// ===================== payment (chỉ tiền mặt) =====================
+Table payment.cash_payments {
+  id uuid [pk]
+  order_id uuid [not null, unique]
+  amount bigint [not null]
+  method payment_method [not null, default: 'CASH']
+  status cash_status [not null, default: 'PENDING']
+  collected_by uuid [note: 'shipper thu']
+  collected_at timestamptz
+  remitted_to uuid [note: 'nhân viên nhận tiền nộp về']
+  remitted_at timestamptz
+  voided_at timestamptz
+  indexes { (collected_by, status) }
+}
+
+// ===================== review =====================
+Table review.reviews {
+  id uuid [pk]
+  book_id uuid [not null]
+  user_id uuid [not null]
+  order_item_id uuid [not null, unique, note: 'mỗi dòng đơn đã giao đánh giá 1 lần']
+  rating smallint [not null, note: 'CHECK 1..5']
+  comment text
+  status review_status [not null, default: 'VISIBLE']
+  hidden_by uuid [note: 'NVBH/Admin đã ẩn']
+  hidden_reason varchar(500)
+  hidden_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes { (book_id, created_at) }
+}
+
+// ===================== shared =====================
+Table shared.audit_logs {
+  id uuid [pk]
+  actor_id uuid
+  action varchar(60) [not null]
+  entity varchar(60) [not null]
+  entity_id varchar(64)
+  payload jsonb
+  created_at timestamptz [not null]
+}
+
+// ===================== TableGroup =====================
+TableGroup identity_ctx { identity.accounts identity.refresh_tokens }
+TableGroup profile_ctx { profile.user_profiles profile.addresses }
+TableGroup catalog_ctx { catalog.authors catalog.publishers catalog.categories catalog.books catalog.book_authors catalog.book_categories }
+TableGroup inventory_ctx { inventory.stock_items inventory.stock_reservations inventory.stock_movements }
+TableGroup ordering_ctx { ordering.carts ordering.cart_items ordering.orders ordering.order_items ordering.order_status_history }
+TableGroup delivery_ctx { delivery.deliveries }
+TableGroup payment_ctx { payment.cash_payments }
+TableGroup review_ctx { review.reviews }
+TableGroup shared_ctx { shared.audit_logs }
+
+// ===================== FK trong cùng module =====================
+Ref: identity.refresh_tokens.account_id > identity.accounts.id
+Ref: profile.addresses.profile_id > profile.user_profiles.id
+Ref: catalog.categories.parent_id > catalog.categories.id
+Ref: catalog.books.publisher_id > catalog.publishers.id
+Ref: catalog.book_authors.book_id > catalog.books.id
+Ref: catalog.book_authors.author_id > catalog.authors.id
+Ref: catalog.book_categories.book_id > catalog.books.id
+Ref: catalog.book_categories.category_id > catalog.categories.id
+Ref: inventory.stock_reservations.book_id > inventory.stock_items.book_id
+Ref: inventory.stock_movements.book_id > inventory.stock_items.book_id
+Ref: ordering.cart_items.cart_id > ordering.carts.id
+Ref: ordering.order_items.order_id > ordering.orders.id
+Ref: ordering.order_status_history.order_id > ordering.orders.id
+
+// ===================== FK chéo module (màu đỏ) =====================
+Ref: profile.user_profiles.account_id - identity.accounts.id [color: #c0392b]
+Ref: inventory.stock_items.book_id - catalog.books.id [color: #c0392b]
+Ref: ordering.carts.user_id - identity.accounts.id [color: #c0392b]
+Ref: ordering.cart_items.book_id > catalog.books.id [color: #c0392b]
+Ref: ordering.orders.customer_id > identity.accounts.id [color: #c0392b]
+Ref: ordering.order_items.book_id > catalog.books.id [color: #c0392b]
+Ref: inventory.stock_reservations.order_id > ordering.orders.id [color: #c0392b]
+Ref: delivery.deliveries.order_id - ordering.orders.id [color: #c0392b]
+Ref: delivery.deliveries.shipper_id > identity.accounts.id [color: #c0392b]
+Ref: payment.cash_payments.order_id - ordering.orders.id [color: #c0392b]
+Ref: review.reviews.book_id > catalog.books.id [color: #c0392b]
+Ref: review.reviews.user_id > identity.accounts.id [color: #c0392b]
+Ref: review.reviews.order_item_id - ordering.order_items.id [color: #c0392b]
+Ref: ordering.orders.handled_by > identity.accounts.id [color: #c0392b]
+Ref: ordering.order_status_history.actor_id > identity.accounts.id [color: #c0392b]
+Ref: inventory.stock_movements.created_by > identity.accounts.id [color: #c0392b]
+Ref: payment.cash_payments.collected_by > identity.accounts.id [color: #c0392b]
+Ref: payment.cash_payments.remitted_to > identity.accounts.id [color: #c0392b]
+Ref: shared.audit_logs.actor_id > identity.accounts.id [color: #c0392b]
+Ref: review.reviews.hidden_by > identity.accounts.id [color: #c0392b]
+</script>
+
+<script id="treesrc" type="text/plain">
+bookstore/
+├─ pom.xml                                   (hoặc build.gradle)
+├─ src/
+│  ├─ main/
+│  │  ├─ java/com/bookstore/
+│  │  │  ├─ BookstoreApplication.java        @SpringBootApplication
+│  │  │  │
+│  │  │  ├─ shared/  ◀ PHẦN 1 ▶  ── Shared Kernel: chỉ kiểu nền, KHÔNG chứa nghiệp vụ
+│  │  │  │  ├─ domain/      AggregateRoot, DomainEvent, Money, Quantity, DomainException
+│  │  │  │  ├─ application/ Clock, IdGenerator
+│  │  │  │  └─ infrastructure/ GlobalExceptionHandler, OpenApiConfig, AuditLogWriter
+│  │  │  │
+│  │  │  ├─ identity/  ◀ PHẦN 1 ▶  ── xác thực, phân quyền, JWT
+│  │  │  │  ├─ AccountRegistered.java        sự kiện công khai
+│  │  │  │  ├─ domain/
+│  │  │  │  │  ├─ Account.java, Role.java, AccountStatus.java
+│  │  │  │  │  ├─ RefreshToken.java
+│  │  │  │  │  └─ AccountRepository.java, RefreshTokenRepository.java   (port)
+│  │  │  │  ├─ application/
+│  │  │  │  │  ├─ AuthFacade.java            register / login / refresh / logout
+│  │  │  │  │  ├─ AccountAdminService.java   CRUD, khóa/mở, đổi role (Admin)
+│  │  │  │  │  └─ PasswordHasher.java        (port)
+│  │  │  │  ├─ infrastructure/
+│  │  │  │  │  ├─ persistence/  AccountJpaEntity, SpringDataAccountDao, AccountRepositoryAdapter
+│  │  │  │  │  └─ security/     JwtService, JwtAuthenticationFilter, SecurityConfig, BcryptPasswordHasher
+│  │  │  │  └─ web/             AuthController, AccountAdminController, dto/
+│  │  │  │
+│  │  │  ├─ profile/  ◀ PHẦN 1 ▶
+│  │  │  │  ├─ AddressQueryPort.java, AddressSnapshot.java   cổng công khai
+│  │  │  │  ├─ domain/          UserProfile, Address, ProfileRepository
+│  │  │  │  ├─ application/     ProfileService, CreateProfileOnRegistration (listener)
+│  │  │  │  ├─ infrastructure/  persistence/…, AddressQueryAdapter
+│  │  │  │  └─ web/             ProfileController
+│  │  │  │
+│  │  │  ├─ catalog/  ◀ PHẦN 2 ▶
+│  │  │  │  ├─ BookQueryPort.java, BookSnapshot.java
+│  │  │  │  ├─ domain/          Book, Author, Publisher, Category, BookStatus, BookRepository
+│  │  │  │  ├─ application/     BookService, BookSearchService, UpdateRatingOnReview (listener)
+│  │  │  │  ├─ infrastructure/  persistence/…, BookSpecifications (Specification), BookQueryAdapter
+│  │  │  │  └─ web/             BookPublicController (Guest), BookAdminController
+│  │  │  │
+│  │  │  ├─ inventory/  ◀ PHẦN 2 ▶
+│  │  │  │  ├─ StockReservationPort.java, OutOfStockException.java
+│  │  │  │  ├─ domain/          StockItem, StockReservation, StockMovement, StockRepository
+│  │  │  │  ├─ application/     StockService (nhập/xuất tay), ReservationService,
+│  │  │  │  │                   OrderEventsListener (OrderRejected/Cancelled/Shipping/Returned/Failed)
+│  │  │  │  ├─ infrastructure/  persistence/… (UPDATE … WHERE on_hand - reserved >= :q)
+│  │  │  │  └─ web/             StockController (Sales/Admin)
+│  │  │  │
+│  │  │  ├─ review/  ◀ PHẦN 2 ▶
+│  │  │  │  ├─ ReviewPublished.java, ReviewHidden.java
+│  │  │  │  ├─ domain/          Review, Rating, ReviewStatus, ReviewRepository
+│  │  │  │  ├─ application/     ReviewService (kiểm tra đã nhận hàng qua PurchaseVerifierPort), ReviewModerationService (ẩn/hiện)
+│  │  │  │  ├─ infrastructure/  persistence/…
+│  │  │  │  └─ web/             ReviewController (Customer), ReviewModerationController (Sales/Admin)
+│  │  │  │
+│  │  │  ├─ ordering/  ◀ PHẦN 3 ▶  ── trung tâm nghiệp vụ
+│  │  │  │  ├─ OrderConfirmed.java, OrderRejected.java, OrderCancelled.java,
+│  │  │  │  │  OrderShipping.java, OrderReturned.java, OrderFailed.java   sự kiện công khai
+│  │  │  │  ├─ PurchaseVerifierPort.java
+│  │  │  │  ├─ domain/
+│  │  │  │  │  ├─ cart/    Cart, CartItem, CartRepository
+│  │  │  │  │  ├─ order/   Order, OrderLine, OrderStatus, StatusChange, OrderNumber,
+│  │  │  │  │  │           OrderFactory, OrderRepository
+│  │  │  │  │  └─ rule/    PlacementRule (interface), StockAvailableRule, MaxQuantityRule, ...
+│  │  │  │  ├─ application/
+│  │  │  │  │  ├─ CartService.java
+│  │  │  │  │  ├─ CheckoutFacade.java        đặt đơn: kiểm tra → lấy giá → giữ chỗ → lưu
+│  │  │  │  │  ├─ OrderProcessingService.java  confirm / reject / cancel / markFailed (Sales)
+│  │  │  │  │  ├─ DeliveryEventsListener.java  DeliveryStarted/Completed/Returned
+│  │  │  │  │  └─ OrderQueryService.java
+│  │  │  │  ├─ infrastructure/  persistence/…, PurchaseVerifierAdapter
+│  │  │  │  └─ web/             CartController, OrderController (Customer),
+│  │  │  │                      OrderQueueController (Sales)
+│  │  │  │
+│  │  │  ├─ delivery/  ◀ PHẦN 4 ▶
+│  │  │  │  ├─ DeliveryStarted.java, DeliveryCompleted.java, DeliveryReturned.java
+│  │  │  │  ├─ domain/          Delivery, DeliveryStatus, DeliveryRepository
+│  │  │  │  ├─ application/     DeliveryService (Shipper), CreateDeliveryOnConfirmed, CloseDeliveryOnFailed (listener)
+│  │  │  │  ├─ infrastructure/  persistence/…
+│  │  │  │  └─ web/             ShipperDeliveryController
+│  │  │  │
+│  │  │  ├─ payment/  ◀ PHẦN 4 ▶  ── chỉ tiền mặt
+│  │  │  │  ├─ domain/          CashPayment, CashStatus, PaymentMethod (Strategy), CashPaymentRepository
+│  │  │  │  ├─ application/     CashPaymentService (xác nhận nộp tiền), PaymentEventsListener
+│  │  │  │  ├─ infrastructure/  persistence/…
+│  │  │  │  └─ web/             CashRemittanceController (Sales/Admin)
+│  │  │  │
+│  │  │  └─ dashboard/  ◀ PHẦN 4 ▶  ── chỉ đọc, không có aggregate
+│  │  │     ├─ application/     DashboardService (gọi các StatsPort)
+│  │  │     ├─ infrastructure/  StatsAggregator (ghép kết quả các StatsPort, không truy vấn bảng module khác)
+│  │  │     └─ web/             DashboardController (Admin)
+│  │  │
+│  │  └─ resources/
+│  │     ├─ application.yml, application-dev.yml, application-prod.yml
+│  │     └─ db/migration/       Flyway, mỗi module một nhóm, schema riêng
+│  │        ├─ V1__identity.sql      CREATE SCHEMA identity; … (thứ tự theo phụ thuộc FK)   [PHẦN 1]
+│  │        ├─ V2__profile.sql   [PHẦN 1]
+│  │        ├─ V3__catalog.sql   [PHẦN 2]
+│  │        ├─ V4__ordering.sql   [PHẦN 3]
+│  │        ├─ V5__inventory.sql     (+ CHECK on_hand >= reserved AND reserved >= 0)   [PHẦN 2]
+│  │        ├─ V6__delivery.sql   [PHẦN 4]
+│  │        ├─ V7__payment.sql   [PHẦN 4]
+│  │        ├─ V8__review.sql   [PHẦN 2]
+│  │        └─ V9__shared_audit.sql   [PHẦN 1]
+│  │
+│  └─ test/java/com/bookstore/
+│     ├─ architecture/   ModularityTests (Spring Modulith verify), LayerRulesTest (ArchUnit)
+│     ├─ ordering/       domain/OrderStateTest (không cần DB), application/CheckoutFacadeTest
+│     ├─ inventory/      ConcurrentReservationTest (Testcontainers, nhiều luồng đặt cuốn cuối)
+│     └─ …               mỗi module có test miền + test tích hợp riêng
+└─ docker-compose.yml    PostgreSQL cho môi trường dev
+</script>
+
+<script>
+/* ---------- tabs ---------- */
+const TABS=['Review draft','Module','Đơn hàng & sự kiện','Design pattern','Thư mục & chia việc','Database (DBML)'];
+const nav=document.getElementById('nav');
+TABS.forEach((t,i)=>{const b=document.createElement('button');b.textContent=(i+1)+'. '+t;b.onclick=()=>go(i);nav.appendChild(b)});
+function go(i){[...nav.children].forEach((b,j)=>b.classList.toggle('on',i===j));
+  TABS.forEach((_,j)=>document.getElementById('t'+(j+1)).classList.toggle('on',i===j));location.hash='t'+(i+1)}
+go((parseInt((location.hash||'#t1').slice(2))||1)-1);
+
+/* ---------- SVG diagram engine ---------- */
+const NS='http://www.w3.org/2000/svg';
+function el(n,a,p){const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
+function exitT(n,cs,d,w,h){const c={x:n.cx,y:n.cy}; // t at which line (cs + t*d) leaves rect centred at c
+  let t=Infinity;
+  if(d.x){const s=d.x>0?1:-1;t=Math.min(t,(s*w/2-(cs.x-c.x))/d.x)}
+  if(d.y){const s=d.y>0?1:-1;t=Math.min(t,(s*h/2-(cs.y-c.y))/d.y)}
+  return t}
+function draw(svg,nodes,edges,onPick,opt={}){
+  svg.innerHTML='';
+  const defs=el('defs',{},svg);
+  [['a','#475569'],['e','#d97706']].forEach(([k,c])=>{
+    const m=el('marker',{id:'mk'+k+svg.id,viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:8,markerHeight:8,orient:'auto-start-reverse'},defs);
+    el('path',{d:'M0 0L10 5L0 10z',fill:c},m)});
+  const byId={};nodes.forEach(n=>{n.cx=n.x+n.w/2;n.cy=n.y+n.h/2;byId[n.id]=n});
+  const gE=el('g',{},svg),gN=el('g',{},svg),eEls=[],nEls={};
+  edges.forEach(e=>{
+    const a=byId[e.from],b=byId[e.to];
+    const col=e.t==='ev'?'#d97706':'#475569';
+    const g=el('g',{},gE);let p0,p1,mid,path;
+    if(e.ctrl){
+      const c={x:e.ctrl[0],y:e.ctrl[1]};
+      let d1={x:c.x-a.cx,y:c.y-a.cy},t1=exitT(a,{x:a.cx,y:a.cy},d1,a.w,a.h);
+      p0={x:a.cx+d1.x*t1,y:a.cy+d1.y*t1};
+      let d2={x:c.x-b.cx,y:c.y-b.cy},t2=exitT(b,{x:b.cx,y:b.cy},d2,b.w,b.h);
+      p1={x:b.cx+d2.x*t2,y:b.cy+d2.y*t2};
+      path=`M${p0.x},${p0.y} Q${c.x},${c.y} ${p1.x},${p1.y}`;
+      mid={x:.25*p0.x+.5*c.x+.25*p1.x,y:.25*p0.y+.5*c.y+.25*p1.y};
+    }else{
+      let dx=b.cx-a.cx,dy=b.cy-a.cy,L=Math.hypot(dx,dy),nx=-dy/L,ny=dx/L,o=e.off||0;
+      const as={x:a.cx+nx*o,y:a.cy+ny*o},bs={x:b.cx+nx*o,y:b.cy+ny*o};
+      const d={x:dx,y:dy};
+      const t1=exitT(a,as,d,a.w,a.h);
+      const t2=exitT(b,bs,{x:-dx,y:-dy},b.w,b.h);
+      p0={x:as.x+dx*t1,y:as.y+dy*t1};p1={x:bs.x-dx*t2,y:bs.y-dy*t2};
+      path=`M${p0.x},${p0.y} L${p1.x},${p1.y}`;
+      mid={x:(p0.x+p1.x)/2,y:(p0.y+p1.y)/2};
+    }
+    el('path',{d:path,fill:'none',stroke:col,'stroke-width':1.8,'stroke-dasharray':e.t==='ev'?'6 4':'none','marker-end':`url(#mk${e.t==='ev'?'e':'a'}${svg.id})`},g);
+    if(e.label){
+      const w=e.label.length*6+10,lx=mid.x+(e.lx||0),ly=mid.y+(e.ly||0);
+      el('rect',{x:lx-w/2,y:ly-9,width:w,height:17,rx:4,fill:'#fff','fill-opacity':.92,stroke:col,'stroke-opacity':.35},g);
+      const t=el('text',{x:lx,y:ly+4,'text-anchor':'middle','font-size':10.5,fill:col},g);t.textContent=e.label}
+    eEls.push({e,g})});
+  nodes.forEach(n=>{
+    const g=el('g',{class:'node'},gN);nEls[n.id]=g;
+    el('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:n.rx??10,fill:n.fill||'#fff',stroke:n.color,'stroke-width':n.term?3:2},g);
+    if(!n.bare)el('rect',{x:n.x,y:n.y,width:6,height:n.h,rx:3,fill:n.color},g);
+    const t=el('text',{x:n.cx+(n.bare?0:3),y:n.y+(n.sub?n.h/2-3:n.h/2+5),'text-anchor':'middle','font-size':n.fs||13,'font-weight':700,fill:'#1f2430'},g);t.textContent=n.title;
+    if(n.sub){(Array.isArray(n.sub)?n.sub:[n.sub]).forEach((s,i)=>{const u=el('text',{x:n.cx+(n.bare?0:3),y:n.y+n.h/2+11+i*12,'text-anchor':'middle','font-size':10.5,fill:'#667085'},g);u.textContent=s})}
+    const hl=on=>{
+      const rel=new Set([n.id]);
+      eEls.forEach(({e,g})=>{const r=on&&(e.from===n.id||e.to===n.id);if(r){rel.add(e.from);rel.add(e.to)}g.classList.toggle('dim',on&&!r)});
+      Object.keys(nEls).forEach(k=>nEls[k].classList.toggle('dim',on&&!rel.has(k)))};
+    g.onmouseenter=()=>hl(true);g.onmouseleave=()=>hl(false);
+    g.onclick=()=>onPick&&onPick(n.id)})
+}
+
+/* ---------- Tab 2: module graph ---------- */
+const C={identity:'#6366f1',profile:'#8b5cf6',catalog:'#0ea5e9',inventory:'#14b8a6',ordering:'#f59e0b',delivery:'#ef4444',payment:'#22c55e',review:'#ec4899',dashboard:'#64748b',shared:'#94a3b8'};
+const W=170,H=74;
+const MG_N=[
+ {id:'identity',x:30,y:30,title:'identity',sub:['tài khoản, role, JWT']},
+ {id:'profile',x:330,y:30,title:'profile',sub:['hồ sơ, sổ địa chỉ']},
+ {id:'catalog',x:630,y:30,title:'catalog',sub:['sách, tác giả, danh mục']},
+ {id:'delivery',x:30,y:190,title:'delivery',sub:['chuyến giao, shipper']},
+ {id:'ordering',x:330,y:190,title:'ordering',sub:['giỏ hàng, đơn hàng']},
+ {id:'inventory',x:630,y:190,title:'inventory',sub:['tồn, giữ chỗ, nhập xuất']},
+ {id:'payment',x:30,y:350,title:'payment',sub:['thu tiền mặt (COD)']},
+ {id:'review',x:630,y:350,title:'review',sub:['bình luận, đánh giá']},
+ {id:'dashboard',x:30,y:500,w:770,h:64,title:'dashboard (chỉ đọc)',sub:['đọc qua StatsPort của các module trên, không module nào phụ thuộc vào nó']},
+ {id:'shared',x:920,y:30,w:150,h:534,title:'shared kernel',sub:['Money, Quantity','AggregateRoot','DomainEvent','DomainException','','JWT filter (identity)','chạy trước mọi API','','mọi module → shared'],fill:'#f1f5f9'}
+].map(n=>({w:W,h:H,color:C[n.id],...n}));
+const MG_E=[
+ {from:'ordering',to:'catalog',label:'BookQueryPort'},
+ {from:'ordering',to:'inventory',label:'reserve()',off:-12,ly:-6},
+ {from:'ordering',to:'profile',label:'AddressQueryPort',ly:-8},
+ {from:'ordering',to:'identity',label:'AccountQueryPort',lx:-30,ly:-6},
+ {from:'inventory',to:'catalog',label:'exists()'},
+ {from:'review',to:'ordering',label:'PurchaseVerifier'},
+ {from:'identity',to:'profile',t:'ev',label:'AccountRegistered'},
+ {from:'ordering',to:'delivery',t:'ev',label:'OrderConfirmed/Failed',off:-12},
+ {from:'delivery',to:'ordering',t:'ev',label:'Delivery*',off:-12},
+ {from:'ordering',to:'inventory',t:'ev',label:'OrderShipping/…',off:12,ly:8},
+ {from:'ordering',to:'payment',t:'ev',label:'OrderConfirmed/…',lx:-8},
+ {from:'delivery',to:'payment',t:'ev',label:'DeliveryCompleted'},
+ {from:'review',to:'catalog',t:'ev',label:'ReviewPublished',ctrl:[872,210],lx:22,ly:-14}
+];
+const MD={
+ identity:{d:'Xác thực và phân quyền. Cấp và xoay vòng JWT, khóa/mở tài khoản.',agg:'Account (gốc), RefreshToken',pub:'AccountRegistered',sub:'–',port:'AccountQueryPort (kiểm tra, liệt kê shipper)',tbl:'identity.accounts, refresh_tokens',pat:'Proxy (method security), Chain of Responsibility (filter chain), Adapter (hasher)'},
+ profile:{d:'Hồ sơ cá nhân và sổ địa chỉ. Khóa tham chiếu là accountId.',agg:'UserProfile (gốc) chứa Address',pub:'–',sub:'AccountRegistered',port:'AddressQueryPort',tbl:'profile.user_profiles, addresses',pat:'Observer, Adapter'},
+ catalog:{d:'Thông tin sách và giá bán. Không giữ số tồn.',agg:'Book (gốc), Author, Publisher, Category',pub:'–',sub:'ReviewPublished, ReviewHidden',port:'BookQueryPort',tbl:'catalog.books, authors, publishers, categories, book_authors, book_categories',pat:'Specification (tìm kiếm), Adapter, Observer'},
+ inventory:{d:'Tồn kho, giữ chỗ cho đơn, sổ nhập/xuất. Đảm bảo không bán quá tồn.',agg:'StockItem (gốc), StockReservation, StockMovement',pub:'–',sub:'OrderRejected, OrderCancelled, OrderShipping, OrderReturned, OrderFailed',port:'StockReservationPort',tbl:'inventory.stock_items, stock_reservations, stock_movements',pat:'Observer, Ledger (sổ chỉ thêm), Optimistic lock'},
+ ordering:{d:'Giỏ hàng và vòng đời đơn. Chốt giá, ảnh chụp địa chỉ, điều phối giữ chỗ.',agg:'Cart (gốc), Order (gốc) chứa OrderLine, StatusChange',pub:'OrderConfirmed, OrderRejected, OrderCancelled, OrderShipping, OrderReturned, OrderFailed',sub:'DeliveryStarted, DeliveryCompleted, DeliveryReturned',port:'PurchaseVerifierPort',tbl:'ordering.carts, cart_items, orders, order_items, order_status_history',pat:'State, Factory Method, Chain of Responsibility, Facade, Observer'},
+ delivery:{d:'Chuyến giao do NVBH phân cho shipper; shipper cập nhật: nhận hàng đi giao, giao xong, khách trả (kèm lý do).',agg:'Delivery (gốc)',pub:'DeliveryStarted, DeliveryCompleted, DeliveryReturned',sub:'OrderConfirmed, OrderRejected, OrderCancelled, OrderFailed',port:'–',tbl:'delivery.deliveries',pat:'State, Observer'},
+ payment:{d:'Chỉ tiền mặt: tiền thu hộ khi giao, rồi nộp lại cửa hàng.',agg:'CashPayment',pub:'–',sub:'OrderConfirmed, OrderRejected, OrderCancelled, OrderFailed, DeliveryCompleted, DeliveryReturned',port:'–',tbl:'payment.cash_payments',pat:'Strategy (PaymentMethod), State'},
+ review:{d:'Đánh giá và bình luận sách. Chỉ người đã nhận hàng, mỗi dòng đơn một lần. NVBH và Admin kiểm duyệt: ẩn/hiện kèm lý do.',agg:'Review (gốc; có trạng thái VISIBLE/HIDDEN, người ẩn, lý do ẩn)',pub:'ReviewPublished, ReviewHidden',sub:'–',port:'(gọi) PurchaseVerifierPort',tbl:'review.reviews',pat:'Observer, Proxy (kiểm quyền sở hữu)'},
+ dashboard:{d:'Thống kê cho Admin: doanh thu, đơn theo trạng thái, sách bán chạy, tồn thấp, tiền chưa nộp.',agg:'(không có; chỉ read model)',pub:'–',sub:'–',port:'(gọi) OrderStatsPort, StockStatsPort, BookStatsPort, CashStatsPort',tbl:'(không có bảng riêng)',pat:'Hexagonal (chỉ gọi StatsPort của module khác)'},
+ shared:{d:'Kiểu nền dùng chung. Không chứa nghiệp vụ nào.',agg:'–',pub:'–',sub:'–',port:'–',tbl:'shared.audit_logs',pat:'Layer Supertype'}
+};
+const mp=document.getElementById('mpanel');
+function pickMod(id){const m=MD[id];mp.innerHTML=`<h4 style="color:${C[id]}">${id}</h4><div>${m.d}</div><dl>
+<dt>Aggregate</dt><dd>${m.agg}</dd><dt>Cổng công khai</dt><dd>${m.port}</dd>
+<dt>Sự kiện phát</dt><dd>${m.pub}</dd><dt>Sự kiện nghe</dt><dd>${m.sub}</dd>
+<dt>Bảng sở hữu</dt><dd>${m.tbl}</dd><dt>Pattern</dt><dd>${m.pat}</dd></dl>`}
+draw(document.getElementById('mg'),MG_N,MG_E,pickMod);pickMod('ordering');
+
+/* ---------- Tab 3: order state ---------- */
+const S=(id,x,y,title,sub,color,term)=>({id,x,y,w:150,h:58,title,sub,color,term,fill:term?color+'18':'#fff'});
+const OS_N=[
+ S('PENDING',30,150,'PENDING','chờ xử lý','#f59e0b'),
+ S('CONFIRMED',290,150,'CONFIRMED','đã xác nhận','#0ea5e9'),
+ S('SHIPPING',540,150,'SHIPPING','đang vận chuyển','#8b5cf6'),
+ S('REJECTED',290,30,'REJECTED','bị từ chối','#6b7280',1),
+ S('CANCELLED',290,270,'CANCELLED','đã hủy','#6b7280',1),
+ S('DELIVERED',810,30,'DELIVERED','thành công','#16a34a',1),
+ S('RETURNED',810,150,'RETURNED','khách không hài lòng','#dc2626',1),
+ S('FAILED',810,270,'FAILED','NVBH: giao không thành công','#dc2626',1)
+];
+const OS_E=[
+ {from:'PENDING',to:'CONFIRMED',label:'Sales + chọn shipper'},
+ {from:'PENDING',to:'REJECTED',label:'Sales (lý do)',lx:-18},
+ {from:'PENDING',to:'CANCELLED',label:'Customer',lx:-22,ly:18},
+ {from:'CONFIRMED',to:'CANCELLED',label:'Sales',lx:0},
+ {from:'CONFIRMED',to:'SHIPPING',label:'Shipper nhận hàng'},
+ {from:'SHIPPING',to:'DELIVERED',label:'Shipper thu tiền',lx:-30,ly:-6},
+ {from:'SHIPPING',to:'RETURNED',label:'Shipper (lý do)'},
+ {from:'SHIPPING',to:'FAILED',label:'Sales (lý do)',lx:-30,ly:8}
+];
+draw(document.getElementById('os'),OS_N,OS_E);
+
+/* ---------- Tab 4: patterns ---------- */
+const PT=[
+ ['State','Vòng đời Order (8 trạng thái), Delivery, CashPayment','ordering, delivery, payment','Mỗi trạng thái chỉ cho phép một số bước chuyển; sai bước thì ném lỗi thay vì if-else rải rác.','must'],
+ ['Observer / Domain Event','Mọi giao tiếp ngược chiều: Delivery→Order, Order→Inventory/Payment, Review→Catalog','toàn hệ thống','Module phát không biết ai nghe, giữ cho đồ thị phụ thuộc không có vòng. Dùng Spring ApplicationEvent + Modulith.','must'],
+ ['Hexagonal (Ports &amp; Adapters)','Repository là interface ở domain, JPA là adapter; QueryPort giữa các module','mọi module','Miền không biết JPA/Spring; test miền không cần DB.','must'],
+ ['Facade','<code>CheckoutFacade</code> (đặt đơn), <code>AuthFacade</code> (đăng ký, đăng nhập, refresh)','ordering, identity','Một điểm vào cho quy trình nhiều bước; controller chỉ gọi một hàm.','must'],
+ ['Factory Method','<code>OrderFactory.fromCart(cart, address, priceMap)</code> dựng Order đã chốt giá và ảnh chụp','ordering','Việc dựng Order phức tạp (snapshot giá, địa chỉ, tính tổng) nên không để trong constructor.','must'],
+ ['Chain of Responsibility','Chuỗi <code>PlacementRule</code> khi đặt đơn (giỏ rỗng, sách ẩn, số lượng tối đa, đủ tồn…). Thêm cả chuỗi <code>SecurityFilterChain</code> của Spring','ordering, identity','Thêm quy tắc mới chỉ cần thêm một lớp; mỗi quy tắc trả lý do lỗi riêng.','should'],
+ ['Strategy','<code>PaymentMethod</code> (hiện chỉ <code>CashPaymentMethod</code>); <code>ShippingFeePolicy</code> (phí giao cố định hoặc theo vùng)','payment, ordering','Thanh toán và phí ship dễ thay đổi chính sách mà không sửa Order.','should'],
+ ['Proxy (kiểm quyền)','<code>@PreAuthorize</code> + kiểm quyền sở hữu: khách chỉ xem đơn của mình, shipper chỉ đơn được giao','identity, mọi web layer','Kiểm quyền theo dữ liệu trước khi vào nghiệp vụ.','must'],
+ ['Specification','<code>BookSpecifications</code>: lọc sách theo từ khóa, danh mục, khoảng giá, còn hàng','catalog','Gộp điều kiện tìm kiếm tùy ý (Spring Data <code>JpaSpecificationExecutor</code>).','should'],
+ ['Ledger (sổ chỉ thêm)','<code>StockMovement</code> chỉ thêm, <code>stock_items</code> là số tổng hợp','inventory','Mọi biến động tồn đều truy được nguồn; dễ đối soát.','should'],
+ ['Anti-Corruption (Snapshot DTO)','<code>BookSnapshot</code>, <code>AddressSnapshot</code>: module nhận bản chụp, không nhận entity của module khác','ordering','Giữ ranh giới giữa các Bounded Context.','should'],
+];
+const lv={must:['must','Nên có'],should:['should','Khá nên'],opt:['opt','Tùy chọn']};
+document.getElementById('pat').innerHTML='<tr><th style="width:17%">Pattern</th><th style="width:34%">Dùng ở đâu</th><th style="width:13%">Module</th><th>Vì sao</th><th style="width:8%">Mức</th></tr>'+
+ PT.map(p=>`<tr><td><b>${p[0]}</b></td><td>${p[1]}</td><td>${p[2]}</td><td>${p[3]}</td><td><span class="tag ${lv[p[4]][0]}">${lv[p[4]][1]}</span></td></tr>`).join('');
+
+/* ---------- Tab 5/6: text blocks ---------- */
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const dbml=document.getElementById('dbmlsrc').textContent.trim()+'\n';
+document.getElementById('dbml').textContent=dbml;
+document.getElementById('tree').innerHTML=esc(document.getElementById('treesrc').textContent.trim());
+document.getElementById('cp').onclick=async()=>{
+  const m=document.getElementById('cpmsg');
+  try{await navigator.clipboard.writeText(dbml);m.textContent='Đã sao chép.'}
+  catch(e){const r=document.createRange();r.selectNodeContents(document.getElementById('dbml'));const s=getSelection();s.removeAllRanges();s.addRange(r);m.textContent='Đã chọn sẵn, nhấn Ctrl+C.'}};
+document.getElementById('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([dbml],{type:'text/plain'}));a.download='bookstore.dbml';a.click()};
+</script>
+</body>
+</html>

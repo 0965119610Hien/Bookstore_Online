@@ -1,0 +1,11 @@
+# Thay bằng tên tài khoản GitHub thật của từng người
+/src/main/java/com/bookstore/shared/        @dev-1
+/src/main/java/com/bookstore/identity/      @dev-1
+/src/main/java/com/bookstore/profile/       @dev-1
+/src/main/java/com/bookstore/catalog/       @dev-2
+/src/main/java/com/bookstore/inventory/     @dev-2
+/src/main/java/com/bookstore/review/        @dev-2
+/src/main/java/com/bookstore/ordering/      @dev-3
+/src/main/java/com/bookstore/delivery/      @dev-4
+/src/main/java/com/bookstore/payment/       @dev-4
+/src/main/java/com/bookstore/dashboard/     @dev-4

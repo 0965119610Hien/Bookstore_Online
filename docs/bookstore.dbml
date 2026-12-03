@@ -1,0 +1,315 @@
+// Web bán sách online - DDD modular monolith (PostgreSQL)
+// Tiền: bigint (VND). Thanh toán: chỉ CASH (COD).
+// Mọi quan hệ là FK thật. Đường nối ĐỎ = FK chéo module, xám = FK trong module.
+// Thứ tự tạo bảng: identity > profile > catalog > ordering > inventory > delivery > payment > review.
+
+Enum account_role { ADMIN SALES_STAFF CUSTOMER SHIPPER }
+Enum account_status { ACTIVE LOCKED }
+Enum book_status { ACTIVE HIDDEN }
+Enum stock_movement_type { IMPORT SALE_OUT RETURN_IN ADJUST }
+Enum reservation_status { HELD COMMITTED RELEASED }
+Enum order_status { PENDING REJECTED CANCELLED CONFIRMED SHIPPING DELIVERED RETURNED FAILED }
+Enum payment_method { CASH }
+Enum delivery_status { AWAITING_PICKUP IN_TRANSIT DELIVERED RETURNED FAILED CANCELLED }
+Enum cash_status { PENDING COLLECTED REMITTED VOIDED }
+Enum review_status { VISIBLE HIDDEN }
+
+// ===================== identity =====================
+Table identity.accounts {
+  id uuid [pk]
+  email varchar(255) [not null, unique]
+  password_hash varchar(100) [not null, note: 'bcrypt/argon2']
+  role account_role [not null]
+  status account_status [not null, default: 'ACTIVE']
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  Note: 'Một tài khoản một role. Guest không có tài khoản.'
+}
+
+Table identity.refresh_tokens {
+  id uuid [pk]
+  account_id uuid [not null]
+  token_hash varchar(64) [not null, unique, note: 'SHA-256 của token, không lưu token gốc']
+  expires_at timestamptz [not null]
+  revoked_at timestamptz
+  replaced_by uuid [note: 'token mới khi xoay vòng']
+  user_agent varchar(255)
+  created_at timestamptz [not null]
+  indexes { account_id }
+}
+
+// ===================== profile =====================
+Table profile.user_profiles {
+  id uuid [pk]
+  account_id uuid [not null, unique, note: 'id dùng chung để các module khác tham chiếu người dùng']
+  full_name varchar(150) [not null]
+  phone varchar(20)
+  birthday date
+  avatar_url varchar(500)
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+}
+
+Table profile.addresses {
+  id uuid [pk]
+  profile_id uuid [not null]
+  receiver_name varchar(150) [not null]
+  receiver_phone varchar(20) [not null]
+  province varchar(100) [not null]
+  district varchar(100) [not null]
+  ward varchar(100) [not null]
+  street varchar(255) [not null]
+  is_default boolean [not null, default: false]
+}
+
+// ===================== catalog =====================
+Table catalog.authors {
+  id uuid [pk]
+  name varchar(150) [not null]
+  bio text
+}
+
+Table catalog.publishers {
+  id uuid [pk]
+  name varchar(150) [not null, unique]
+}
+
+Table catalog.categories {
+  id uuid [pk]
+  parent_id uuid
+  name varchar(100) [not null]
+  slug varchar(120) [not null, unique]
+}
+
+Table catalog.books {
+  id uuid [pk]
+  isbn varchar(20) [not null, unique]
+  title varchar(255) [not null]
+  slug varchar(280) [not null, unique]
+  description text
+  price bigint [not null, note: 'VND, > 0']
+  cover_url varchar(500)
+  publisher_id uuid
+  publish_year smallint
+  pages int
+  status book_status [not null, default: 'ACTIVE']
+  rating_avg numeric(2,1) [not null, default: 0, note: 'cập nhật qua sự kiện ReviewPublished']
+  rating_count int [not null, default: 0]
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes { title }
+}
+
+Table catalog.book_authors {
+  book_id uuid [not null]
+  author_id uuid [not null]
+  indexes { (book_id, author_id) [pk] }
+}
+
+Table catalog.book_categories {
+  book_id uuid [not null]
+  category_id uuid [not null]
+  indexes { (book_id, category_id) [pk] }
+}
+
+// ===================== inventory =====================
+Table inventory.stock_items {
+  book_id uuid [pk, note: 'tham chiếu logic tới catalog.books']
+  on_hand int [not null, default: 0, note: 'CHECK on_hand >= reserved AND reserved >= 0']
+  reserved int [not null, default: 0]
+  version int [not null, default: 0, note: 'optimistic lock']
+  updated_at timestamptz [not null]
+}
+
+Table inventory.stock_reservations {
+  id uuid [pk]
+  order_id uuid [not null]
+  book_id uuid [not null]
+  quantity int [not null]
+  status reservation_status [not null, default: 'HELD']
+  created_at timestamptz [not null]
+  indexes { order_id }
+}
+
+Table inventory.stock_movements {
+  id uuid [pk]
+  book_id uuid [not null]
+  type stock_movement_type [not null]
+  quantity int [not null, note: 'luôn dương; chiều do type quyết định']
+  reference_type varchar(30) [note: 'ORDER | SUPPLIER_RECEIPT | MANUAL']
+  reference_id varchar(64)
+  note varchar(255)
+  created_by uuid
+  created_at timestamptz [not null]
+  Note: 'Sổ cái chỉ thêm, không sửa/xóa.'
+  indexes { (book_id, created_at) }
+}
+
+// ===================== ordering =====================
+Table ordering.carts {
+  id uuid [pk]
+  user_id uuid [not null, unique]
+  updated_at timestamptz [not null]
+}
+
+Table ordering.cart_items {
+  id uuid [pk]
+  cart_id uuid [not null]
+  book_id uuid [not null]
+  quantity int [not null]
+  indexes { (cart_id, book_id) [unique] }
+}
+
+Table ordering.orders {
+  id uuid [pk]
+  order_no varchar(20) [not null, unique]
+  customer_id uuid [not null]
+  status order_status [not null]
+  payment_method payment_method [not null, default: 'CASH']
+  receiver_name varchar(150) [not null]
+  receiver_phone varchar(20) [not null]
+  shipping_address varchar(500) [not null, note: 'ảnh chụp lúc đặt']
+  subtotal bigint [not null]
+  shipping_fee bigint [not null, default: 0]
+  total bigint [not null, note: 'số tiền thu COD']
+  note varchar(500)
+  reason varchar(500) [note: 'từ chối/hủy (Sales, Customer), trả (lý do khách), thất bại (lý do NVBH)']
+  handled_by uuid [note: 'nhân viên xác nhận/từ chối/đánh dấu thất bại']
+  placed_at timestamptz [not null]
+  confirmed_at timestamptz
+  delivered_at timestamptz
+  version int [not null, default: 0]
+  indexes {
+    (customer_id, placed_at)
+    (status, placed_at)
+  }
+}
+
+Table ordering.order_items {
+  id uuid [pk]
+  order_id uuid [not null]
+  book_id uuid [not null]
+  title_snapshot varchar(255) [not null]
+  unit_price bigint [not null, note: 'giá lúc đặt']
+  quantity int [not null]
+  line_total bigint [not null]
+}
+
+Table ordering.order_status_history {
+  id uuid [pk]
+  order_id uuid [not null]
+  from_status order_status
+  to_status order_status [not null]
+  actor_id uuid
+  actor_role account_role
+  reason varchar(500)
+  created_at timestamptz [not null]
+  indexes { order_id }
+}
+
+// ===================== delivery =====================
+Table delivery.deliveries {
+  id uuid [pk]
+  order_id uuid [not null, unique]
+  shipper_id uuid [not null, note: 'NVBH chọn khi xác nhận đơn']
+  status delivery_status [not null, default: 'AWAITING_PICKUP']
+  receiver_name varchar(150) [not null]
+  receiver_phone varchar(20) [not null]
+  address varchar(500) [not null]
+  cod_amount bigint [not null]
+  return_reason varchar(500) [note: 'lý do khách không hài lòng, khi RETURNED']
+  assigned_at timestamptz [not null]
+  delivered_at timestamptz
+  indexes { (shipper_id, status) }
+}
+
+// ===================== payment (chỉ tiền mặt) =====================
+Table payment.cash_payments {
+  id uuid [pk]
+  order_id uuid [not null, unique]
+  amount bigint [not null]
+  method payment_method [not null, default: 'CASH']
+  status cash_status [not null, default: 'PENDING']
+  collected_by uuid [note: 'shipper thu']
+  collected_at timestamptz
+  remitted_to uuid [note: 'nhân viên nhận tiền nộp về']
+  remitted_at timestamptz
+  voided_at timestamptz
+  indexes { (collected_by, status) }
+}
+
+// ===================== review =====================
+Table review.reviews {
+  id uuid [pk]
+  book_id uuid [not null]
+  user_id uuid [not null]
+  order_item_id uuid [not null, unique, note: 'mỗi dòng đơn đã giao đánh giá 1 lần']
+  rating smallint [not null, note: 'CHECK 1..5']
+  comment text
+  status review_status [not null, default: 'VISIBLE']
+  hidden_by uuid [note: 'NVBH/Admin đã ẩn']
+  hidden_reason varchar(500)
+  hidden_at timestamptz
+  created_at timestamptz [not null]
+  updated_at timestamptz [not null]
+  indexes { (book_id, created_at) }
+}
+
+// ===================== shared =====================
+Table shared.audit_logs {
+  id uuid [pk]
+  actor_id uuid
+  action varchar(60) [not null]
+  entity varchar(60) [not null]
+  entity_id varchar(64)
+  payload jsonb
+  created_at timestamptz [not null]
+}
+
+// ===================== TableGroup =====================
+TableGroup identity_ctx { identity.accounts identity.refresh_tokens }
+TableGroup profile_ctx { profile.user_profiles profile.addresses }
+TableGroup catalog_ctx { catalog.authors catalog.publishers catalog.categories catalog.books catalog.book_authors catalog.book_categories }
+TableGroup inventory_ctx { inventory.stock_items inventory.stock_reservations inventory.stock_movements }
+TableGroup ordering_ctx { ordering.carts ordering.cart_items ordering.orders ordering.order_items ordering.order_status_history }
+TableGroup delivery_ctx { delivery.deliveries }
+TableGroup payment_ctx { payment.cash_payments }
+TableGroup review_ctx { review.reviews }
+TableGroup shared_ctx { shared.audit_logs }
+
+// ===================== FK trong cùng module =====================
+Ref: identity.refresh_tokens.account_id > identity.accounts.id
+Ref: profile.addresses.profile_id > profile.user_profiles.id
+Ref: catalog.categories.parent_id > catalog.categories.id
+Ref: catalog.books.publisher_id > catalog.publishers.id
+Ref: catalog.book_authors.book_id > catalog.books.id
+Ref: catalog.book_authors.author_id > catalog.authors.id
+Ref: catalog.book_categories.book_id > catalog.books.id
+Ref: catalog.book_categories.category_id > catalog.categories.id
+Ref: inventory.stock_reservations.book_id > inventory.stock_items.book_id
+Ref: inventory.stock_movements.book_id > inventory.stock_items.book_id
+Ref: ordering.cart_items.cart_id > ordering.carts.id
+Ref: ordering.order_items.order_id > ordering.orders.id
+Ref: ordering.order_status_history.order_id > ordering.orders.id
+
+// ===================== FK chéo module (màu đỏ) =====================
+Ref: profile.user_profiles.account_id - identity.accounts.id [color: #c0392b]
+Ref: inventory.stock_items.book_id - catalog.books.id [color: #c0392b]
+Ref: ordering.carts.user_id - identity.accounts.id [color: #c0392b]
+Ref: ordering.cart_items.book_id > catalog.books.id [color: #c0392b]
+Ref: ordering.orders.customer_id > identity.accounts.id [color: #c0392b]
+Ref: ordering.order_items.book_id > catalog.books.id [color: #c0392b]
+Ref: inventory.stock_reservations.order_id > ordering.orders.id [color: #c0392b]
+Ref: delivery.deliveries.order_id - ordering.orders.id [color: #c0392b]
+Ref: delivery.deliveries.shipper_id > identity.accounts.id [color: #c0392b]
+Ref: payment.cash_payments.order_id - ordering.orders.id [color: #c0392b]
+Ref: review.reviews.book_id > catalog.books.id [color: #c0392b]
+Ref: review.reviews.user_id > identity.accounts.id [color: #c0392b]
+Ref: review.reviews.order_item_id - ordering.order_items.id [color: #c0392b]
+Ref: ordering.orders.handled_by > identity.accounts.id [color: #c0392b]
+Ref: ordering.order_status_history.actor_id > identity.accounts.id [color: #c0392b]
+Ref: inventory.stock_movements.created_by > identity.accounts.id [color: #c0392b]
+Ref: payment.cash_payments.collected_by > identity.accounts.id [color: #c0392b]
+Ref: payment.cash_payments.remitted_to > identity.accounts.id [color: #c0392b]
+Ref: shared.audit_logs.actor_id > identity.accounts.id [color: #c0392b]
+Ref: review.reviews.hidden_by > identity.accounts.id [color: #c0392b]
