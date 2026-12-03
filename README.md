@@ -2,6 +2,7 @@
 
 Web bán sách online. Java 21, Spring Boot 3, PostgreSQL. Modular Monolith + DDD, mỗi module theo Hexagonal.
 Thanh toán chỉ bằng tiền mặt (COD). Tổng hợp thiết kế và phân công: **`docs/TONG_HOP.md`**. Sơ đồ tương tác: `docs/BookStore_DDD.html`. Sơ đồ CSDL: `docs/bookstore.dbml` (dán vào dbdiagram.io).
+Quy ước code (tầng, lưu trữ domain/JPA, use case, migration): **`CLAUDE.md`**.
 
 ## Chạy
 ```
