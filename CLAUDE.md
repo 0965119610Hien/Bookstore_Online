@@ -43,7 +43,7 @@ com/bookstore/
 | `web` | `application` (use case, command, view) | `domain` (dùng String/UUID/long thay cho kiểu domain) |
 
 - Module khác chỉ được dùng **gốc package** của module (cổng, sự kiện, snapshot). Package con là nội bộ, Spring Modulith sẽ báo lỗi nếu import. Riêng `shared` là module OPEN, ai cũng dùng được package con của nó.
-- Gọi đồng bộ chỉ đi một chiều: `catalog, identity, profile → inventory → ordering → review`. Chiều ngược lại chỉ dùng sự kiện. `dashboard` chỉ gọi `*StatsPort`.
+- **Mọi phụ thuộc chỉ đi một chiều**: `catalog, identity, profile → inventory → ordering → review, delivery, payment → dashboard`. "Phụ thuộc" gồm cả **gọi cổng** và **nghe sự kiện**: listener import record sự kiện nên phụ thuộc module phát, và Spring Modulith báo vòng nếu hai module nghe sự kiện của nhau. Module sau muốn báo ngược cho module trước thì **gọi cổng của module trước** (vd delivery gọi `ordering.OrderFulfillmentPort`), không phát sự kiện cho nó nghe. Chi tiết: `docs/TONG_HOP.md` mục 3.
 - Chéo module chỉ giữ `UUID`: không `@ManyToOne` sang entity module khác, không JOIN bảng module khác.
 - Sự kiện và snapshot là record chỉ chứa `UUID`, `String`, `long`, `int`, `Instant`, enum công khai hoặc record snapshot khác. Không đưa aggregate/entity vào.
 - `shared/` chỉ chứa thứ không có nghiệp vụ của module nào. Sửa `shared` phải qua chủ module (Dev 1).
@@ -237,7 +237,8 @@ public class ConfirmOrderUseCase {
 }
 ```
 - Command là record trong `application/` chỉ chứa kiểu đơn giản (UUID, String, long), web tạo command từ request DTO.
-- Bên nghe sự kiện ở module khác dùng `@ApplicationModuleListener` (chạy sau commit, giao dịch riêng). Listener nằm ở `application/` của module nghe.
+- Bên nghe sự kiện ở module khác dùng `@ApplicationModuleListener` (chạy sau commit, giao dịch riêng). Listener nằm ở `application/` của module nghe, và chỉ nghe sự kiện của module **đứng trước** nó (xem quy tắc phụ thuộc).
+- Thao tác phải khớp tuyệt đối với thay đổi của aggregate (vd tồn kho khi đổi trạng thái đơn) thì gọi cổng trong **cùng giao dịch**, không dùng sự kiện.
 
 ### 6. Đọc dữ liệu cho màn hình (CQRS nhẹ)
 Ghi luôn đi qua aggregate. **Đọc danh sách, phân trang, chi tiết để hiển thị** thì không dựng aggregate: khai báo interface trong `application/query/`, cài đặt trong `infrastructure/persistence/` bằng JPQL constructor expression hoặc projection.
@@ -255,7 +256,11 @@ public interface OrderQueries {
 
 ## Web
 - Controller trong `web/`, đường dẫn `/api/...` (vd `/api/orders`, `/api/staff/orders/{id}/confirm`). Request/response DTO là record trong `web/dto/`, có Bean Validation (`@NotNull`, `@Size`...).
-- Phân quyền bằng `@PreAuthorize("hasRole('SALES_STAFF') or hasRole('ADMIN')")`. Kiểm tra sở hữu (khách chỉ xem đơn của mình, shipper chỉ chuyến được giao) làm trong use case/query bằng id người dùng hiện tại, không tin id gửi từ client.
+- **Hợp đồng bảo mật** (Dev 1 cài JWT theo đúng quy ước này, các module khác dựa vào nó):
+  - `Authentication.getName()` là **accountId** (UUID dạng chuỗi), tức `sub` của JWT.
+  - Quyền là `ROLE_ADMIN`, `ROLE_SALES_STAFF`, `ROLE_CUSTOMER`, `ROLE_SHIPPER` (mỗi tài khoản một role).
+  - Test controller bằng `@WithMockUser(username = "<uuid>", roles = "CUSTOMER")`.
+- Phân quyền bằng `@PreAuthorize("hasAnyRole('SALES_STAFF', 'ADMIN')")` (`@EnableMethodSecurity` đã bật ở `shared.infrastructure`). Kiểm tra sở hữu (khách chỉ xem đơn của mình, shipper chỉ chuyến được giao) làm trong use case/query bằng id người dùng hiện tại, không tin id gửi từ client.
 - Lỗi trả `ProblemDetail` (RFC 9457) qua `GlobalExceptionHandler`. FE hiện `detail`, lỗi theo trường nằm ở `errors`.
 - Tiền là số nguyên VND (`long`), thời gian là `Instant` (ISO-8601 UTC), JSON camelCase.
 
@@ -284,9 +289,10 @@ public interface OrderQueries {
 - Nhánh `feature/<module>-<mô-tả>`, PR nhỏ, `mvn verify` phải xanh.
 
 ## Việc nền tảng còn thiếu (Dev 1, cần trước khi các module chạy được)
-- [ ] Migration tạo bảng `event_publication` cho Event Publication Registry (`spring-modulith-starter-jpa` cần bảng này; `ddl-auto: validate` không tự tạo nên app không khởi động được).
-- [ ] Bean `Clock` (UTC) trong `shared.infrastructure`.
+- [x] Migration tạo bảng `event_publication` (`V202612041000__shared_event_publication.sql`).
+- [x] Bean `Clock` (UTC) trong `shared.infrastructure`.
+- [x] `@EnableMethodSecurity` (`shared.infrastructure.MethodSecurityConfig`).
 - [ ] `GlobalExceptionHandler`: `DomainException` → 422 (code `*_NOT_FOUND` → 404), `ObjectOptimisticLockingFailureException` → 409, lỗi validation → 400 kèm `errors`.
 - [ ] `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)` để `Page` ra đúng định dạng FE đọc.
-- [ ] `CurrentUser` (lấy id và role người dùng hiện tại từ JWT) và `@EnableMethodSecurity`.
+- [ ] JWT filter + `SecurityFilterChain` theo "Hợp đồng bảo mật" ở mục Web; `CurrentUser` dùng chung.
 - [ ] `LayerRulesTest`: thêm rule "web không phụ thuộc domain"; xem xét `archRule.failOnEmptyShould=false` (`src/test/resources/archunit.properties`) khi các tầng còn trống.
