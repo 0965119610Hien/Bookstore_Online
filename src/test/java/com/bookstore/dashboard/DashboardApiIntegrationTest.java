@@ -1,7 +1,7 @@
 package com.bookstore.dashboard;
 
+import com.bookstore.codsupport.CodIntegrationTestBase;
 import com.bookstore.ordering.OrderFulfillmentPort;
-import com.bookstore.testsupport.IntegrationTestBase;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,36 +19,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Dashboard trên ứng dụng đầy đủ: số liệu đọc thật từ ordering và payment qua các cổng thống kê.
  * DB dùng chung với test khác nên so <b>chênh lệch</b> trước/sau, không so số tuyệt đối.
  */
-class DashboardApiIntegrationTest extends IntegrationTestBase {
-    static final String DE_MEN = "00000000-0000-0000-0000-00000000b001";   // 85.000đ
-    static final String TAT_DEN = "00000000-0000-0000-0000-00000000b002";  // 60.000đ
-    static final Duration WAIT = Duration.ofSeconds(15);
+class DashboardApiIntegrationTest extends CodIntegrationTestBase {
 
     @Autowired OrderFulfillmentPort fulfillment;
 
     JsonNode dashboard(String admin) throws Exception {
         return bodyOf(getJson("/api/admin/dashboard?top=50", admin).andExpect(status().isOk()));
-    }
-
-    UUID shipperId() {
-        return createAccount(uniqueEmail("ship"), "SHIPPER");
-    }
-
-    /** Khách đặt 2 Dế Mèn + 1 Tắt đèn (260.000 gồm phí giao). Trả id đơn. */
-    UUID placeOrder() throws Exception {
-        var email = uniqueEmail("kh");
-        createAccount(email, "CUSTOMER");
-        var token = login(email, PASSWORD).get("accessToken").asText();
-        await().atMost(WAIT).untilAsserted(() -> getJson("/api/profile", token).andExpect(status().isOk()));
-        var address = bodyOf(postJson("/api/profile/addresses", token, Map.of(
-                "receiverName", "Nguyễn Văn A", "receiverPhone", "0905123456", "province", "Đà Nẵng",
-                "district", "Hải Châu", "ward", "Hải Châu 1", "street", "12 Lê Duẩn", "isDefault", true))
-                .andExpect(status().isCreated())).get("id").asText();
-        postJson("/api/cart/items", token, Map.of("bookId", DE_MEN, "quantity", 2)).andExpect(status().isOk());
-        postJson("/api/cart/items", token, Map.of("bookId", TAT_DEN, "quantity", 1)).andExpect(status().isOk());
-        return UUID.fromString(bodyOf(postJson("/api/orders", token,
-                Map.of("addressId", address, "expectedTotal", 260_000)).andExpect(status().isCreated()))
-                .get("id").asText());
     }
 
     static long bookQuantity(JsonNode view, String bookId) {
@@ -69,38 +45,37 @@ class DashboardApiIntegrationTest extends IntegrationTestBase {
         return null;
     }
 
+    static long at(JsonNode view, String group, String field) {
+        return view.get(group).get(field).asLong();
+    }
+
     @Test
     void delivered_and_remitted_order_shows_up_in_dashboard() throws Exception {
         var admin = accessTokenFor("ADMIN");
         var staff = accessTokenFor("SALES_STAFF");
-        var shipper = shipperId();
+        var shipper = newUser("SHIPPER").id();
         var before = dashboard(admin);
 
-        var orderId = placeOrder();
-        postJson("/api/staff/orders/" + orderId + "/confirm", staff, Map.of("shipperId", shipper))
+        var order = placeOrder();
+        postJson("/api/staff/orders/" + order.id() + "/confirm", staff, Map.of("shipperId", shipper))
                 .andExpect(status().isOk());
-        await().atMost(WAIT).until(() -> bodyOf(getJson("/api/staff/payments?q="
-                + bodyOf(getJson("/api/staff/orders/" + orderId, staff)).get("orderNo").asText(), staff))
+        await().atMost(WAIT).until(() -> bodyOf(getJson("/api/staff/payments?q=" + order.orderNo(), staff))
                 .get("page").get("totalElements").asLong() == 1);
-        fulfillment.markShipping(orderId, shipper);
-        fulfillment.markDelivered(orderId, shipper);
+        fulfillment.markShipping(order.id(), shipper);
+        fulfillment.markDelivered(order.id(), shipper);
 
         await().atMost(WAIT).pollInterval(Duration.ofMillis(100))
                 .until(() -> shipperRow(dashboard(admin), shipper) != null);
         var delivered = dashboard(admin);
-        assertThat(delivered.get("revenue").get("orderCount").asLong() - before.get("revenue").get("orderCount").asLong())
+        assertThat(at(delivered, "revenue", "orderCount") - at(before, "revenue", "orderCount")).isEqualTo(1);
+        assertThat(at(delivered, "revenue", "subtotal") - at(before, "revenue", "subtotal")).isEqualTo(order.subtotal());
+        assertThat(at(delivered, "revenue", "total") - at(before, "revenue", "total")).isEqualTo(order.total());
+        assertThat(at(delivered, "ordersByStatus", "DELIVERED") - at(before, "ordersByStatus", "DELIVERED"))
                 .isEqualTo(1);
-        assertThat(delivered.get("revenue").get("subtotal").asLong() - before.get("revenue").get("subtotal").asLong())
-                .isEqualTo(230_000);
-        assertThat(delivered.get("revenue").get("total").asLong() - before.get("revenue").get("total").asLong())
-                .isEqualTo(260_000);
-        assertThat(delivered.get("ordersByStatus").get("DELIVERED").asLong()
-                - before.get("ordersByStatus").get("DELIVERED").asLong()).isEqualTo(1);
-        assertThat(bookQuantity(delivered, DE_MEN) - bookQuantity(before, DE_MEN)).isEqualTo(2);
-        assertThat(bookQuantity(delivered, TAT_DEN) - bookQuantity(before, TAT_DEN)).isEqualTo(1);
-        assertThat(delivered.get("cash").get("outstandingAmount").asLong()
-                - before.get("cash").get("outstandingAmount").asLong()).isEqualTo(260_000);
-        assertThat(shipperRow(delivered, shipper).get("amount").asLong()).isEqualTo(260_000);
+        assertThat(bookQuantity(delivered, order.bookId()) - bookQuantity(before, order.bookId())).isEqualTo(1);
+        assertThat(at(delivered, "cash", "outstandingAmount") - at(before, "cash", "outstandingAmount"))
+                .isEqualTo(order.total());
+        assertThat(shipperRow(delivered, shipper).get("amount").asLong()).isEqualTo(order.total());
 
         var paymentId = bodyOf(getJson("/api/staff/payments?status=COLLECTED&shipperId=" + shipper, staff))
                 .get("content").get(0).get("id").asText();
@@ -108,12 +83,11 @@ class DashboardApiIntegrationTest extends IntegrationTestBase {
 
         var remitted = dashboard(admin);
         assertThat(shipperRow(remitted, shipper)).isNull();
-        assertThat(remitted.get("cash").get("outstandingAmount").asLong())
-                .isEqualTo(delivered.get("cash").get("outstandingAmount").asLong() - 260_000);
-        assertThat(remitted.get("cash").get("remittedAmount").asLong()
-                - delivered.get("cash").get("remittedAmount").asLong()).isEqualTo(260_000);
-        assertThat(remitted.get("cash").get("remittedCount").asLong()
-                - delivered.get("cash").get("remittedCount").asLong()).isEqualTo(1);
+        assertThat(at(remitted, "cash", "outstandingAmount"))
+                .isEqualTo(at(delivered, "cash", "outstandingAmount") - order.total());
+        assertThat(at(remitted, "cash", "remittedAmount") - at(delivered, "cash", "remittedAmount"))
+                .isEqualTo(order.total());
+        assertThat(at(remitted, "cash", "remittedCount") - at(delivered, "cash", "remittedCount")).isEqualTo(1);
     }
 
     @Test
