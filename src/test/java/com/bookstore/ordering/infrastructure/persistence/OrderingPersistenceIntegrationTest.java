@@ -9,6 +9,7 @@ import com.bookstore.ordering.domain.order.OrderLine;
 import com.bookstore.ordering.domain.order.OrderStatus;
 import com.bookstore.ordering.domain.order.ShippingAddress;
 import com.bookstore.support.PostgresTestcontainer;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -18,6 +19,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -33,7 +35,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         JpaOrderQueries.class, PurchaseVerifierAdapter.class, OrderStatsAdapter.class})
 class OrderingPersistenceIntegrationTest {
     static final Instant T0 = Instant.parse("2026-12-04T03:00:00Z");
-    static final Actor STAFF = new Actor(UUID.randomUUID(), ActorRole.SALES_STAFF);
 
     @Autowired JpaOrderRepository orders;
     @Autowired JpaCartRepository carts;
@@ -42,6 +43,22 @@ class OrderingPersistenceIntegrationTest {
     @Autowired PurchaseVerifierAdapter purchases;
     @Autowired OrderStatsAdapter stats;
     @Autowired TestEntityManager em;
+    @Autowired JdbcTemplate jdbc;
+    Actor staff;
+
+    /** Tài khoản thật trong identity.accounts, vì ordering có FK tới đó (khách, NVBH, shipper). */
+    UUID account(String role) {
+        var id = UUID.randomUUID();
+        jdbc.update("""
+                insert into identity.accounts (id, email, password_hash, role, status, created_at, updated_at)
+                values (?, ?, 'x', ?, 'ACTIVE', now(), now())""", id, id + "@example.com", role);
+        return id;
+    }
+
+    @BeforeEach
+    void setUp() {
+        staff = new Actor(account("SALES_STAFF"), ActorRole.SALES_STAFF);
+    }
 
     Order newOrder(UUID customer, UUID book, int qty) {
         var lines = List.of(OrderLine.of(book, "Dế Mèn phiêu lưu ký", 85_000, qty),
@@ -57,7 +74,7 @@ class OrderingPersistenceIntegrationTest {
 
     @Test
     void order_round_trip_with_lines_history_and_version() {
-        var order = newOrder(UUID.randomUUID(), UUID.randomUUID(), 2);
+        var order = newOrder(account("CUSTOMER"), UUID.randomUUID(), 2);
         orders.save(order);
 
         var loaded = reload(order);
@@ -67,8 +84,8 @@ class OrderingPersistenceIntegrationTest {
         assertThat(loaded.history()).singleElement().satisfies(h -> assertThat(h.to()).isEqualTo(OrderStatus.PENDING));
         assertThat(loaded.version()).isZero();
 
-        var shipper = UUID.randomUUID();
-        loaded.confirm(STAFF, shipper, T0.plusSeconds(60));
+        var shipper = account("SHIPPER");
+        loaded.confirm(staff, shipper, T0.plusSeconds(60));
         orders.save(loaded);
 
         var confirmed = reload(order);
@@ -80,23 +97,23 @@ class OrderingPersistenceIntegrationTest {
 
     @Test
     void stale_version_is_rejected() {
-        var order = newOrder(UUID.randomUUID(), UUID.randomUUID(), 1);
+        var order = newOrder(account("CUSTOMER"), UUID.randomUUID(), 1);
         orders.save(order);
         var first = reload(order);
         em.clear();
         var second = orders.findById(order.id()).orElseThrow();
 
-        first.reject(STAFF, "Hết hàng", T0);
+        first.reject(staff, "Hết hàng", T0);
         orders.save(first);
         em.clear();
 
-        second.confirm(STAFF, UUID.randomUUID(), T0);
+        second.confirm(staff, account("SHIPPER"), T0);
         assertThatThrownBy(() -> orders.save(second)).isInstanceOf(OptimisticLockingFailureException.class);
     }
 
     @Test
     void cart_items_are_added_changed_and_removed() {
-        var customer = UUID.randomUUID();
+        var customer = account("CUSTOMER");
         var bookA = UUID.randomUUID();
         var bookB = UUID.randomUUID();
         var cart = Cart.createFor(customer, T0);
@@ -122,12 +139,36 @@ class OrderingPersistenceIntegrationTest {
     }
 
     @Test
+    void stale_cart_is_rejected_instead_of_overwriting() {
+        var customer = account("CUSTOMER");
+        var cart = Cart.createFor(customer, T0);
+        cart.addItem(UUID.randomUUID(), 1, T0);
+        carts.save(cart);
+        em.flush();
+        em.clear();
+
+        var tabA = carts.findByCustomerId(customer).orElseThrow();
+        em.clear();
+        var tabB = carts.findByCustomerId(customer).orElseThrow();
+        tabA.addItem(UUID.randomUUID(), 2, T0.plusSeconds(1)); // updated_at đổi → version tăng
+        carts.save(tabA);
+        em.flush();
+        em.clear();
+
+        tabB.clear(T0.plusSeconds(2));
+        assertThatThrownBy(() -> {
+            carts.save(tabB);
+            em.flush();
+        }).isInstanceOf(OptimisticLockingFailureException.class);
+    }
+
+    @Test
     void queries_purchase_verifier_and_stats() {
-        var customer = UUID.randomUUID();
+        var customer = account("CUSTOMER");
         var book = UUID.randomUUID();
-        var shipper = UUID.randomUUID();
+        var shipper = account("SHIPPER");
         var delivered = newOrder(customer, book, 3);
-        delivered.confirm(STAFF, shipper, T0);
+        delivered.confirm(staff, shipper, T0);
         delivered.markShipping(shipper, T0);
         delivered.markDelivered(shipper, T0.plusSeconds(3600));
         orders.save(delivered);

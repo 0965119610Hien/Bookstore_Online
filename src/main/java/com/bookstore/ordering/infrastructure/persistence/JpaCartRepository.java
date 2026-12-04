@@ -22,6 +22,6 @@ class JpaCartRepository implements CartRepository {
 
     @Override
     public void save(Cart cart) {
-        jpa.save(CartMapper.toEntity(cart)); // merge: dòng bị xóa khỏi giỏ được orphanRemoval xóa
+        jpa.save(CartMapper.toEntity(cart)); // giỏ cũ thì merge: dòng bị xóa khỏi giỏ được orphanRemoval xóa
     }
 }

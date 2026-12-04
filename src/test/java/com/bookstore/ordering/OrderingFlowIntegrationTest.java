@@ -152,7 +152,7 @@ class OrderingFlowIntegrationTest extends IntegrationTestBase {
     void wrong_shipper_cannot_pick_up_and_returned_needs_reason() throws Exception {
         var orderId = placeOrder(newCustomer());
         var shipper = newShipper();
-        processing.confirm(orderId, UUID.randomUUID(), "ADMIN", shipper);
+        processing.confirm(orderId, createAccount(uniqueEmail("admin"), "ADMIN"), "ADMIN", shipper);
 
         assertThatThrownBy(() -> fulfillment.markShipping(orderId, newShipper()))
                 .isInstanceOf(DomainException.class).hasMessageContaining("shipper");

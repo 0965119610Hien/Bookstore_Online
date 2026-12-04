@@ -112,6 +112,7 @@ Identity và profile đã có cài đặt thật của Dev 1 (tài khoản mẫu
 **Khi catalog, inventory merge, xóa lớp giả tương ứng** (để cả hai thì Spring báo trùng bean); khi đủ thì bỏ hai dòng `group` trong `application.yml`.
 
 ## 5. Còn lại / giới hạn đã biết
-- FK chéo module chưa tạo. Sang `identity.accounts` đã tạo được (V1 có bảng), sang `catalog.books` chờ V3. SQL viết sẵn cuối `V4__ordering.sql`. Lưu ý: `Dockerfile.db` chạy mọi file `.sql` theo thứ tự tên lúc dựng DB, nên migration tên `V2026...` sẽ chạy trước `V3__catalog.sql`; cần thống nhất với Dev 1 cách đặt tên trước khi thêm.
+- `V4__ordering.sql` đã có FK sang `identity.accounts` (khách, NVBH, shipper, người đổi trạng thái). FK sang `catalog.books` để comment cuối file: bỏ comment ngay trong V4 khi V3 có `catalog.books` và đã xóa `FakeBookQueryAdapter` (sách giả không có trong bảng đó). Dự án cố định 9 file migration, chưa deploy nên sửa thẳng file.
+- Ràng buộc DB làm lưới an toàn cho quy tắc domain: số lượng 1..10, `total = subtotal + shipping_fee`, mỗi sách một dòng đơn, có shipper từ CONFIRMED trở đi, DELIVERED phải có `delivered_at`.
 - `ShipperView` chỉ có email: muốn hiện họ tên thì identity/profile cần thêm trường vào `ShipperSnapshot` (chỉ thêm).
 - Test tích hợp ordering: `OrderingFlowIntegrationTest` kế thừa `IntegrationTestBase` (JWT, địa chỉ thật); `OrderingPersistenceIntegrationTest` dùng `@DataJpaTest` + Testcontainers.

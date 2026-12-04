@@ -6,6 +6,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,6 +24,9 @@ class CartJpaEntity {
 
     @Column(name = "updated_at", nullable = false)
     Instant updatedAt;
+
+    @Version
+    Integer version;
 
     @OneToMany(mappedBy = "cart", cascade = CascadeType.ALL, orphanRemoval = true)
     List<CartItemJpaEntity> items = new ArrayList<>();

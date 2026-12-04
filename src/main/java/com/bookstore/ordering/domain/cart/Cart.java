@@ -15,21 +15,23 @@ public class Cart extends AggregateRoot {
     private final UUID customerId;
     private final List<CartItem> items;
     private Instant updatedAt;
+    private final Integer version;
 
-    private Cart(UUID id, UUID customerId, List<CartItem> items, Instant updatedAt) {
+    private Cart(UUID id, UUID customerId, List<CartItem> items, Instant updatedAt, Integer version) {
         this.id = id;
         this.customerId = customerId;
         this.items = new ArrayList<>(items);
         this.updatedAt = updatedAt;
+        this.version = version;
     }
 
     public static Cart createFor(UUID customerId, Instant now) {
-        return new Cart(UUID.randomUUID(), customerId, List.of(), now);
+        return new Cart(UUID.randomUUID(), customerId, List.of(), now, null);
     }
 
     /** Chỉ mapper dùng. */
-    public static Cart restore(UUID id, UUID customerId, List<CartItem> items, Instant updatedAt) {
-        return new Cart(id, customerId, items, updatedAt);
+    public static Cart restore(UUID id, UUID customerId, List<CartItem> items, Instant updatedAt, Integer version) {
+        return new Cart(id, customerId, items, updatedAt, version);
     }
 
     /** Thêm sách; nếu đã có thì cộng dồn số lượng (tối đa 10 cuốn/đầu sách). */
@@ -83,4 +85,6 @@ public class Cart extends AggregateRoot {
     public UUID customerId() { return customerId; }
     public List<CartItem> items() { return List.copyOf(items); }
     public Instant updatedAt() { return updatedAt; }
+    /** null: giỏ mới chưa lưu. */
+    public Integer version() { return version; }
 }

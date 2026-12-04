@@ -267,7 +267,7 @@ public interface OrderQueries {
 
 ## CSDL và migration
 - Mỗi module một schema PostgreSQL, FK thật kể cả chéo module, `ON DELETE RESTRICT`. Không xóa cứng sách/tài khoản, đổi `status`.
-- Migration V1 đến V9 có tên cố định, mỗi người chỉ sửa file của mình đến lần merge đầu. Sau đó thêm file mới `V<yyyyMMddHHmm>__mo_ta.sql`, không sửa file đã merge.
+- Migration cố định **9 file V1 đến V9** cho cả dự án, không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
 - Cột enum: dùng `varchar(20)` + `CHECK (col IN (...))` thay cho kiểu enum native của PostgreSQL, để khớp `@Enumerated(EnumType.STRING)` mà không cần cấu hình thêm. (Nếu đã dùng enum native thì entity phải thêm `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`.)
 - Bảng có `version int not null default 0` cho mọi aggregate root.
 

@@ -262,7 +262,7 @@ Cung cấp: `CashStatsPort`. Cần: sự kiện `Order*`, `OrderFulfillmentPort`
 ### Quy tắc làm việc
 - Mỗi người chỉ sửa package module của mình. Cần sửa module khác thì mở PR để chủ module duyệt (`CODEOWNERS`).
 - Phụ thuộc chưa có thì viết `Fake…Port` trong `src/test` hoặc stub `@Profile("dev")`, bỏ đi khi module thật đã merge.
-- Migration V1 đến V9 có tên cố định, chỉ sửa file của mình đến lần merge đầu. Sau đó đổi schema bằng file mới `V<yyyyMMddHHmm>__mo_ta.sql`.
+- Migration cố định **9 file V1 đến V9** cho cả dự án, không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
 - Nhánh: `feature/<module>-<mô-tả>`; PR nhỏ, CI (`mvn verify` gồm Modulith và ArchUnit) phải xanh mới merge.
 - Phần 3 nặng nhất nhưng chỉ một module. Phần 4 nhẹ hơn và dashboard làm cuối, nên Dev 4 có thể hỗ trợ Dev 3 giữa chừng.
 

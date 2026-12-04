@@ -155,13 +155,14 @@ Table ordering.carts {
   id uuid [pk]
   user_id uuid [not null, unique]
   updated_at timestamptz [not null]
+  version int [not null, default: 0]
 }
 
 Table ordering.cart_items {
   id uuid [pk]
   cart_id uuid [not null]
   book_id uuid [not null]
-  quantity int [not null]
+  quantity int [not null, note: '1..10 (tối đa 10 cuốn/đầu sách)']
   indexes { (cart_id, book_id) [unique] }
 }
 
@@ -180,6 +181,7 @@ Table ordering.orders {
   note varchar(500)
   reason varchar(500) [note: 'từ chối/hủy (Sales, Customer), trả (lý do khách), thất bại (lý do NVBH)']
   handled_by uuid [note: 'nhân viên xác nhận/từ chối/đánh dấu thất bại']
+  shipper_id uuid [note: 'shipper NVBH chọn khi xác nhận; bắt buộc từ CONFIRMED trở đi']
   placed_at timestamptz [not null]
   confirmed_at timestamptz
   delivered_at timestamptz
@@ -187,6 +189,7 @@ Table ordering.orders {
   indexes {
     (customer_id, placed_at)
     (status, placed_at)
+    delivered_at [note: 'partial: WHERE status = DELIVERED, cho thống kê']
   }
 }
 
@@ -196,8 +199,9 @@ Table ordering.order_items {
   book_id uuid [not null]
   title_snapshot varchar(255) [not null]
   unit_price bigint [not null, note: 'giá lúc đặt']
-  quantity int [not null]
+  quantity int [not null, note: '1..10']
   line_total bigint [not null]
+  indexes { (order_id, book_id) [unique] }
 }
 
 Table ordering.order_status_history {
@@ -314,6 +318,7 @@ Ref: review.reviews.book_id > catalog.books.id [color: #c0392b]
 Ref: review.reviews.user_id > identity.accounts.id [color: #c0392b]
 Ref: review.reviews.order_item_id - ordering.order_items.id [color: #c0392b]
 Ref: ordering.orders.handled_by > identity.accounts.id [color: #c0392b]
+Ref: ordering.orders.shipper_id > identity.accounts.id [color: #c0392b]
 Ref: ordering.order_status_history.actor_id > identity.accounts.id [color: #c0392b]
 Ref: inventory.stock_movements.created_by > identity.accounts.id [color: #c0392b]
 Ref: payment.cash_payments.collected_by > identity.accounts.id [color: #c0392b]
