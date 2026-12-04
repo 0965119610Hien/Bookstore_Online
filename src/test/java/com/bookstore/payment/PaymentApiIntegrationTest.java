@@ -1,7 +1,7 @@
 package com.bookstore.payment;
 
+import com.bookstore.codsupport.CodIntegrationTestBase;
 import com.bookstore.ordering.OrderFulfillmentPort;
-import com.bookstore.testsupport.IntegrationTestBase;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,53 +21,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Bước giao hàng của shipper đi qua {@link OrderFulfillmentPort} (cổng công khai mà delivery gọi), để test payment
  * độc lập với module delivery: payment chỉ nghe sự kiện {@code Order*}.
  */
-class PaymentApiIntegrationTest extends IntegrationTestBase {
-    // Sách của FakeBookQueryAdapter (ordering, profile fake-ports)
-    static final String DE_MEN = "00000000-0000-0000-0000-00000000b001";   // 85.000đ
-    static final String TAT_DEN = "00000000-0000-0000-0000-00000000b002";  // 60.000đ
-    static final Duration WAIT = Duration.ofSeconds(15);
+class PaymentApiIntegrationTest extends CodIntegrationTestBase {
 
     @Autowired OrderFulfillmentPort fulfillment;
 
-    record User(UUID id, String token) {}
-
-    record Customer(String token, String addressId) {}
-
-    record Order(UUID id, String orderNo) {}
-
-    // ---------------------------------------------------------------- dữ liệu mẫu
-
-    User newUser(String role) throws Exception {
-        var email = uniqueEmail(role.toLowerCase());
-        var id = createAccount(email, role);
-        return new User(id, login(email, PASSWORD).get("accessToken").asText());
-    }
-
-    Customer newCustomer() throws Exception {
-        var email = uniqueEmail("kh");
-        createAccount(email, "CUSTOMER");
-        var token = login(email, PASSWORD).get("accessToken").asText();
-        await().atMost(WAIT).pollInterval(Duration.ofMillis(100))
-                .untilAsserted(() -> getJson("/api/profile", token).andExpect(status().isOk()));
-        var address = bodyOf(postJson("/api/profile/addresses", token, Map.of(
-                "receiverName", "Nguyễn Văn A", "receiverPhone", "0905123456", "province", "Đà Nẵng",
-                "district", "Hải Châu", "ward", "Hải Châu 1", "street", "12 Lê Duẩn", "isDefault", true))
-                .andExpect(status().isCreated()));
-        return new Customer(token, address.get("id").asText());
-    }
-
-    /** Đặt 2 Dế Mèn + 1 Tắt đèn (230.000 + 30.000 phí giao = 260.000). */
-    Order placeOrder() throws Exception {
-        var c = newCustomer();
-        postJson("/api/cart/items", c.token(), Map.of("bookId", DE_MEN, "quantity", 2)).andExpect(status().isOk());
-        postJson("/api/cart/items", c.token(), Map.of("bookId", TAT_DEN, "quantity", 1)).andExpect(status().isOk());
-        var placed = bodyOf(postJson("/api/orders", c.token(),
-                Map.of("addressId", c.addressId(), "expectedTotal", 260_000)).andExpect(status().isCreated()));
-        return new Order(UUID.fromString(placed.get("id").asText()), placed.get("orderNo").asText());
-    }
-
     /** NVBH xác nhận đơn cho shipper; đợi listener mở khoản thu. Trả id khoản thu. */
-    UUID confirm(User staff, User shipper, Order order) throws Exception {
+    UUID confirm(User staff, User shipper, PlacedOrder order) throws Exception {
         postJson("/api/staff/orders/" + order.id() + "/confirm", staff.token(), Map.of("shipperId", shipper.id()))
                 .andExpect(status().isOk());
         var payment = await().atMost(WAIT).pollInterval(Duration.ofMillis(100))
@@ -75,7 +34,7 @@ class PaymentApiIntegrationTest extends IntegrationTestBase {
         return UUID.fromString(payment.get("id").asText());
     }
 
-    JsonNode paymentOf(User staff, Order order) throws Exception {
+    JsonNode paymentOf(User staff, PlacedOrder order) throws Exception {
         var page = bodyOf(getJson("/api/staff/payments?q=" + order.orderNo(), staff.token())
                 .andExpect(status().isOk()));
         for (JsonNode row : page.get("content")) {
@@ -93,7 +52,7 @@ class PaymentApiIntegrationTest extends IntegrationTestBase {
     }
 
     /** Shipper nhận hàng và giao xong (như delivery gọi), đợi khoản thu sang COLLECTED. */
-    void deliver(User staff, User shipper, Order order, UUID paymentId) {
+    void deliver(User staff, User shipper, PlacedOrder order, UUID paymentId) {
         fulfillment.markShipping(order.id(), shipper.id());
         fulfillment.markDelivered(order.id(), shipper.id());
         awaitStatus(staff, paymentId, "COLLECTED");
@@ -122,7 +81,7 @@ class PaymentApiIntegrationTest extends IntegrationTestBase {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.orderId").value(order.id().toString()))
                 .andExpect(jsonPath("$.orderNo").value(order.orderNo()))
-                .andExpect(jsonPath("$.amount").value(260000))
+                .andExpect(jsonPath("$.amount").value(order.total()))
                 .andExpect(jsonPath("$.method").value("CASH"))
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.createdAt").isNotEmpty())
@@ -138,7 +97,7 @@ class PaymentApiIntegrationTest extends IntegrationTestBase {
         var held = outstandingOf(staff, shipper);
         assertThat(held).isNotNull();
         assertThat(held.get("count").asLong()).isEqualTo(1);
-        assertThat(held.get("amount").asLong()).isEqualTo(260_000);
+        assertThat(held.get("amount").asLong()).isEqualTo(order.total());
         getJson("/api/staff/payments?status=COLLECTED&shipperId=" + shipper.id(), staff.token())
                 .andExpect(jsonPath("$.page.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].id").value(paymentId.toString()));
@@ -172,12 +131,13 @@ class PaymentApiIntegrationTest extends IntegrationTestBase {
         var p2 = confirm(staff, shipper, second);
         deliver(staff, shipper, first, p1);
         deliver(staff, shipper, second, p2);
-        assertThat(outstandingOf(staff, shipper).get("amount").asLong()).isEqualTo(520_000);
+        var both = first.total() + second.total();
+        assertThat(outstandingOf(staff, shipper).get("amount").asLong()).isEqualTo(both);
 
         postJson("/api/staff/payments/remit", admin.token(), Map.of("paymentIds", List.of(p1, p2)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.count").value(2))
-                .andExpect(jsonPath("$.amount").value(520000));
+                .andExpect(jsonPath("$.amount").value(both));
 
         getJson("/api/staff/payments?status=REMITTED&shipperId=" + shipper.id(), staff.token())
                 .andExpect(jsonPath("$.page.totalElements").value(2))
