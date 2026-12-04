@@ -116,12 +116,9 @@ final class InMemoryDoubles {
         final UUID addressId = UUID.randomUUID();
 
         public Optional<AddressSnapshot> findAddress(UUID accountId, UUID id) {
-            return listAddresses(accountId).stream().filter(a -> a.id().equals(id)).findFirst();
-        }
-
-        public List<AddressSnapshot> listAddresses(UUID accountId) {
-            return List.of(new AddressSnapshot(addressId, "Nguyễn Văn A", "0905123456",
-                    "Đà Nẵng", "Hải Châu", "Hải Châu 1", "12 Lê Duẩn", true));
+            if (!addressId.equals(id)) return Optional.empty();
+            return Optional.of(new AddressSnapshot(addressId, "Nguyễn Văn A", "0905123456",
+                    "Đà Nẵng", "Hải Châu", "Hải Châu 1", "12 Lê Duẩn"));
         }
     }
 }

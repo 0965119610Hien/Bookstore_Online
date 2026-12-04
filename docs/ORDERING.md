@@ -9,12 +9,12 @@ Giỏ hàng, đặt đơn, vòng đời đơn hàng. Quy ước chung: `CLAUDE.m
 | Giỏ hàng | Chỉ CUSTOMER. Mỗi khách một giỏ, tạo khi thêm sách lần đầu. Giỏ không lưu giá, luôn hiện giá hiện tại |
 | Số lượng | Tối đa **10 cuốn/đầu sách** (khi thêm vào giỏ và khi đặt). Không thêm quá số tồn |
 | Phí giao hàng | **30.000đ**, miễn phí khi tạm tính từ **300.000đ** (`app.ordering.shipping.*`, Strategy `ShippingFeePolicy`) |
-| Đặt hàng | Đặt **toàn bộ giỏ**; thành công thì giỏ trống. Địa chỉ chọn từ sổ địa chỉ, chụp vào đơn |
+| Đặt hàng | Đặt **toàn bộ giỏ**; thành công thì giỏ trống. Địa chỉ chọn từ sổ địa chỉ của profile (`AddressQueryPort.findAddress`, địa chỉ của người khác coi như không có), chụp vào đơn dạng `số nhà đường, phường, quận, tỉnh` |
 | Đổi giá | FE gửi `expectedTotal`; tổng tính lại khác thì **409** kèm `newTotal`, khách xác nhận lại |
 | Sách lỗi | Sách ngừng bán / không đủ tồn: **chặn**, trả **422** kèm `issues` nêu rõ từng sách |
 | Giữ chỗ | Lưu đơn rồi giữ chỗ kho trong cùng giao dịch; giữ chỗ lỗi (người khác vừa mua hết) thì rollback, không có đơn |
 | Hủy (khách) | Chỉ đơn của mình, chỉ khi PENDING, **bắt buộc lý do** |
-| NVBH/Admin | Xác nhận (chọn shipper đang hoạt động), từ chối, hủy (PENDING/CONFIRMED), đánh dấu FAILED (SHIPPING). Từ chối/hủy/FAILED bắt buộc lý do |
+| NVBH/Admin | Xác nhận (chọn shipper đang hoạt động, `AccountQueryPort.isActiveShipper`), từ chối, hủy (PENDING/CONFIRMED), đánh dấu FAILED (SHIPPING). Từ chối/hủy/FAILED bắt buộc lý do |
 | Shipper | Chỉ shipper được chọn mới chuyển được đơn (qua `OrderFulfillmentPort`). RETURNED bắt buộc lý do |
 | Mã đơn | `DH` + yyMMdd (giờ VN) + số thứ tự, vd `DH261204000123` |
 
@@ -33,7 +33,7 @@ Vòng đời và tác động kho:
 
 ## 2. REST API
 
-Tiền là số nguyên VND, thời gian ISO-8601 UTC. Danh sách trả `PagedModel` (`{ content, page: { number, size, totalElements, totalPages } }`, trang từ 0, tối đa 50/trang, mới nhất trước).
+Đăng nhập bằng JWT của identity; controller lấy người dùng bằng `CurrentUser.get()`. Tiền là số nguyên VND, thời gian ISO-8601 UTC. Danh sách trả `PagedModel` (`{ content, page: { number, size, totalElements, totalPages } }`, trang từ 0, tối đa 50/trang, mới nhất trước).
 
 ### Khách hàng (`ROLE_CUSTOMER`)
 
@@ -44,7 +44,7 @@ Tiền là số nguyên VND, thời gian ISO-8601 UTC. Danh sách trả `PagedMo
 | PUT | `/api/cart/items/{bookId}` | `{ quantity }` | `CartView` |
 | DELETE | `/api/cart/items/{bookId}` | – | `CartView` |
 | DELETE | `/api/cart` | – | `CartView` (rỗng) |
-| GET | `/api/checkout/preview` | – | `{ cart: CartView, addresses: AddressView[], paymentMethod: "CASH" }` |
+| GET | `/api/checkout/preview` | – | `{ cart: CartView, paymentMethod: "CASH" }`. Sổ địa chỉ: FE gọi `GET /api/profile` (`addresses`, mặc định đứng đầu) |
 | POST | `/api/orders` | `{ addressId, note?, expectedTotal }` | **201** `{ id, orderNo, total }` |
 | GET | `/api/orders?page&size` | – | `PagedModel<OrderSummaryView>` |
 | GET | `/api/orders/{id}` | – | `OrderDetailView` (`actions`: `["CANCEL"]` khi PENDING) |
@@ -60,7 +60,7 @@ Tiền là số nguyên VND, thời gian ISO-8601 UTC. Danh sách trả `PagedMo
 | POST | `/api/staff/orders/{id}/reject` | `{ reason }` | `OrderDetailView` |
 | POST | `/api/staff/orders/{id}/cancel` | `{ reason }` | `OrderDetailView` |
 | POST | `/api/staff/orders/{id}/fail` | `{ reason }` | `OrderDetailView` |
-| GET | `/api/staff/shippers` | – | `[{ id, fullName, email }]` |
+| GET | `/api/staff/shippers` | – | `[{ id, email }]` (identity chưa có họ tên) |
 
 ### Kiểu dữ liệu
 
@@ -70,7 +70,6 @@ CartView      { lines: Line[], totalQuantity, subtotal, shippingFee, total, free
   Line        { bookId, title, slug, coverUrl, unitPrice, quantity, lineTotal, active, availableQuantity }
 CheckoutIssue { bookId?, title?, type, message, available? }
                 type: CART_EMPTY | BOOK_UNAVAILABLE | MAX_QUANTITY_EXCEEDED | OUT_OF_STOCK | PRICE_CHANGED
-AddressView   { id, receiverName, receiverPhone, fullAddress, isDefault }
 OrderSummaryView { id, orderNo, status, total, totalQuantity, receiverName, receiverPhone, placedAt }
 OrderDetailView  { id, orderNo, customerId, status, paymentMethod, receiverName, receiverPhone, shippingAddress,
                    subtotal, shippingFee, total, note, reason, handledBy, shipperId, placedAt, confirmedAt,
@@ -80,13 +79,15 @@ OrderDetailView  { id, orderNo, customerId, status, paymentMethod, receiverName,
 
 ### Lỗi (ProblemDetail, luôn có `detail` tiếng Việt và `code`)
 
+Phần lớn do `GlobalExceptionHandler` của shared; `OrderingExceptionHandler` chỉ thêm `issues` và `newTotal`.
+
 | HTTP | Khi nào | Thêm |
 |---|---|---|
 | 400 | Sai dữ liệu đầu vào | `errors: { field: message }` |
-| 401 / 403 | Chưa đăng nhập / sai role | – |
+| 401 / 403 | Chưa đăng nhập (`AUTH_UNAUTHENTICATED`) / sai role (`ACCESS_DENIED`) | – |
 | 404 | `*_NOT_FOUND` (kể cả đơn của người khác) | – |
 | 409 | `ORDER_PRICE_CHANGED` | `newTotal` |
-| 409 | `CONCURRENT_UPDATE` (hai người cùng sửa một đơn) | – |
+| 409 | `CONCURRENT_MODIFICATION` (hai người cùng sửa một đơn) | – |
 | 422 | `CHECKOUT_REJECTED` | `issues: CheckoutIssue[]` |
 | 422 | Vi phạm quy tắc khác (`ORDER_INVALID_TRANSITION`, `CART_OUT_OF_STOCK`, `CART_MAX_QUANTITY`, `ORDER_SHIPPER_INVALID`...) | – |
 
@@ -102,14 +103,15 @@ OrderDetailView  { id, orderNo, customerId, status, paymentMethod, receiverName,
 
 ## 4. Cổng giả trong lúc chờ (profile `fake-ports`)
 
-Profile `dev` tự bật `fake-ports` (`application.yml`). Các lớp trong `ordering/infrastructure/fake` thay cho `BookQueryPort`, `StockReservationPort`, `AddressQueryPort`, `AccountQueryPort`:
-- 6 sách id `00000000-0000-0000-0000-00000000b001` … `b006` (b006 đã ngừng bán, b004 chỉ còn 2 cuốn).
-- 2 shipper `…a001`, `…a002`; mỗi tài khoản có 2 địa chỉ giả.
+Profile `dev` và `test` tự bật `fake-ports` (`application.yml`). Các lớp trong `ordering/infrastructure/fake` thay cho cổng của Dev 2:
+- `BookQueryPort`: 6 sách id `00000000-0000-0000-0000-00000000b001` … `b006` (b006 đã ngừng bán).
+- `StockReservationPort`: mỗi sách 20 cuốn, b004 chỉ 2 cuốn; trong bộ nhớ, không rollback theo giao dịch.
 
-**Khi module thật merge, xóa lớp giả tương ứng** (để cả hai thì Spring báo trùng bean); khi đủ cả 4 thì bỏ dòng `group.dev: fake-ports`.
+Identity và profile đã có cài đặt thật của Dev 1 (tài khoản mẫu `customer@bookstore.vn` / `Customer@123`, `sales@bookstore.vn` / `Sales@123`, `shipper@bookstore.vn` / `Shipper@123`; khách tự thêm địa chỉ ở trang hồ sơ).
+
+**Khi catalog, inventory merge, xóa lớp giả tương ứng** (để cả hai thì Spring báo trùng bean); khi đủ thì bỏ hai dòng `group` trong `application.yml`.
 
 ## 5. Còn lại / giới hạn đã biết
-- FK chéo module (sang `identity.accounts`, `catalog.books`) chưa tạo vì V1, V3 chưa có bảng. SQL viết sẵn cuối `V4__ordering.sql`, cần thêm bằng migration mới khi V1, V3 đã merge (và đã xóa cổng giả, vì sách giả không có trong `catalog.books`).
-- `CurrentUser` trong `ordering.web` đọc theo hợp đồng bảo mật; đổi sang `CurrentUser` dùng chung khi Dev 1 xong.
-- `OrderingExceptionHandler` chỉ áp cho controller của ordering; có `GlobalExceptionHandler` thì giữ nguyên hoặc gộp.
-- Test tích hợp cần Docker. Docker Engine 29 yêu cầu API ≥ 1.40, nên có `src/test/resources/docker-java.properties` (`api.version=1.44`) cho Testcontainers 1.20.
+- FK chéo module chưa tạo. Sang `identity.accounts` đã tạo được (V1 có bảng), sang `catalog.books` chờ V3. SQL viết sẵn cuối `V4__ordering.sql`. Lưu ý: `Dockerfile.db` chạy mọi file `.sql` theo thứ tự tên lúc dựng DB, nên migration tên `V2026...` sẽ chạy trước `V3__catalog.sql`; cần thống nhất với Dev 1 cách đặt tên trước khi thêm.
+- `ShipperView` chỉ có email: muốn hiện họ tên thì identity/profile cần thêm trường vào `ShipperSnapshot` (chỉ thêm).
+- Test tích hợp ordering: `OrderingFlowIntegrationTest` kế thừa `IntegrationTestBase` (JWT, địa chỉ thật); `OrderingPersistenceIntegrationTest` dùng `@DataJpaTest` + Testcontainers.

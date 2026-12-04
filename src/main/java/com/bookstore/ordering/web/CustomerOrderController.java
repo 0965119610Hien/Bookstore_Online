@@ -10,6 +10,7 @@ import com.bookstore.ordering.application.query.OrderQueryService;
 import com.bookstore.ordering.application.query.OrderSummaryView;
 import com.bookstore.ordering.web.dto.PlaceOrderRequest;
 import com.bookstore.ordering.web.dto.ReasonRequest;
+import com.bookstore.shared.application.CurrentUser;
 import jakarta.validation.Valid;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;

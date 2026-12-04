@@ -1,0 +1,10 @@
+# Image PostgreSQL tự tạo CSDL từ các script migration khi khởi tạo lần đầu.
+# Build context là thư mục Be/ (xem docker-compose.yml).
+FROM postgres:16
+
+ENV POSTGRES_DB=bookstore \
+    POSTGRES_USER=bookstore \
+    POSTGRES_PASSWORD=bookstore
+
+# Mọi *.sql trong thư mục này được chạy theo thứ tự tên file (V1, V2, ... V9), chỉ khi data dir còn trống.
+COPY src/main/resources/db/migration/*.sql /docker-entrypoint-initdb.d/

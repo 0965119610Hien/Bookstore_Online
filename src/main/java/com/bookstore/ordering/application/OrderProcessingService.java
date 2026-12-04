@@ -65,8 +65,8 @@ public class OrderProcessingService {
 
     @Transactional(readOnly = true)
     public List<ShipperView> listShippers() {
-        return accounts.listActiveShippers().stream()
-                .map(s -> new ShipperView(s.id(), s.fullName(), s.email()))
+        return accounts.listShippers().stream()
+                .map(s -> new ShipperView(s.id(), s.email()))
                 .toList();
     }
 }

@@ -58,11 +58,10 @@ public class CheckoutFacade {
         this.clock = clock;
     }
 
+    /** Sổ địa chỉ để chọn nằm ở profile (FE gọi GET /api/profile), ở đây chỉ có giỏ đã tính tiền. */
     @Transactional(readOnly = true)
     public CheckoutPreview preview(UUID customerId) {
-        var cart = cartService.getCart(customerId);
-        var addressBook = addresses.listAddresses(customerId).stream().map(CheckoutFacade::toView).toList();
-        return new CheckoutPreview(cart, addressBook, "CASH");
+        return new CheckoutPreview(cartService.getCart(customerId), "CASH");
     }
 
     @Transactional
@@ -94,7 +93,7 @@ public class CheckoutFacade {
                         "Không tìm thấy địa chỉ giao hàng, vui lòng chọn lại"));
 
         var order = orderFactory.fromCart(OrderId.newId(), orderNumbers.next(now), cart, offers,
-                new ShippingAddress(address.receiverName(), address.receiverPhone(), address.fullAddress()),
+                new ShippingAddress(address.receiverName(), address.receiverPhone(), fullAddress(address)),
                 command.note(), now);
         orders.save(order); // flush: stock_reservations có FK tới orders
 
@@ -116,7 +115,8 @@ public class CheckoutFacade {
         return new PlacedOrder(order.id().value(), order.orderNo().value(), order.total());
     }
 
-    private static AddressView toView(AddressSnapshot a) {
-        return new AddressView(a.id(), a.receiverName(), a.receiverPhone(), a.fullAddress(), a.isDefault());
+    /** "12 Lê Duẩn, Hải Châu 1, Hải Châu, Đà Nẵng": dạng chụp vào đơn. */
+    static String fullAddress(AddressSnapshot a) {
+        return String.join(", ", a.street(), a.ward(), a.district(), a.province());
     }
 }

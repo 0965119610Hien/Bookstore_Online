@@ -4,6 +4,7 @@ import com.bookstore.ordering.application.CartService;
 import com.bookstore.ordering.application.CartView;
 import com.bookstore.ordering.web.dto.AddCartItemRequest;
 import com.bookstore.ordering.web.dto.UpdateCartItemRequest;
+import com.bookstore.shared.application.CurrentUser;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;

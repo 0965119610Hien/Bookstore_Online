@@ -7,6 +7,7 @@ import com.bookstore.ordering.application.query.OrderQueryService;
 import com.bookstore.ordering.application.query.OrderSummaryView;
 import com.bookstore.ordering.web.dto.ConfirmOrderRequest;
 import com.bookstore.ordering.web.dto.ReasonRequest;
+import com.bookstore.shared.application.CurrentUser;
 import jakarta.validation.Valid;
 import org.springframework.data.web.PagedModel;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,7 +23,7 @@ import java.util.UUID;
 
 /** Hàng đợi và xử lý đơn cho NVBH, Admin. Mỗi thao tác trả về chi tiết đơn sau khi đổi. */
 @RestController
-@PreAuthorize("hasAnyRole('SALES_STAFF', 'ADMIN')")
+@PreAuthorize("hasRole('SALES_STAFF') or hasRole('ADMIN')")
 class StaffOrderController {
     private final OrderProcessingService processing;
     private final OrderQueryService queries;

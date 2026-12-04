@@ -23,7 +23,9 @@ Table identity.accounts {
   status account_status [not null, default: 'ACTIVE']
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
-  Note: 'Một tài khoản một role. Guest không có tài khoản.'
+  version int [not null, default: 0]
+  indexes { (role, status) }
+  Note: 'Một tài khoản một role. Guest không có tài khoản. Email lưu chữ thường.'
 }
 
 Table identity.refresh_tokens {
@@ -35,6 +37,7 @@ Table identity.refresh_tokens {
   replaced_by uuid [note: 'token mới khi xoay vòng']
   user_agent varchar(255)
   created_at timestamptz [not null]
+  version int [not null, default: 0]
   indexes { account_id }
 }
 
@@ -48,6 +51,7 @@ Table profile.user_profiles {
   avatar_url varchar(500)
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
+  version int [not null, default: 0]
 }
 
 Table profile.addresses {
@@ -59,7 +63,8 @@ Table profile.addresses {
   district varchar(100) [not null]
   ward varchar(100) [not null]
   street varchar(255) [not null]
-  is_default boolean [not null, default: false]
+  is_default boolean [not null, default: false, note: 'unique một địa chỉ mặc định mỗi profile (partial index)']
+  indexes { profile_id }
 }
 
 // ===================== catalog =====================
@@ -264,6 +269,8 @@ Table shared.audit_logs {
   entity_id varchar(64)
   payload jsonb
   created_at timestamptz [not null]
+  indexes { (entity, entity_id)
+            created_at }
 }
 
 // ===================== TableGroup =====================

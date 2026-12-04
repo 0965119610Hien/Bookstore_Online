@@ -78,8 +78,8 @@ Quy tắc:
 |---|---|---|---|
 | `BookQueryPort` | catalog | ordering, inventory | `findByIds(ids)` → `Map<UUID, BookSnapshot>` (kèm cờ `active`), `exists(id)` |
 | `StockReservationPort` | inventory | ordering | `reserve(orderId, lines)` (ném `OutOfStockException`), `release`, `commit`, `restock` theo `orderId`, `availableQuantities(ids)`. Chạy trong giao dịch của ordering |
-| `AddressQueryPort` | profile | ordering | `findAddress(accountId, addressId)`, `listAddresses(accountId)` → `AddressSnapshot` |
-| `AccountQueryPort` | identity | ordering | `isActiveShipper(id)`, `listActiveShippers()` → `ShipperSummary` để NVBH chọn shipper |
+| `AddressQueryPort` | profile | ordering | `findAddress(accountId, addressId)` → `Optional<AddressSnapshot>` (rỗng nếu không thuộc tài khoản). Sổ địa chỉ cho FE lấy ở `GET /api/profile` |
+| `AccountQueryPort` | identity | ordering | `isActiveShipper(id)`, `listShippers()` → `ShipperSnapshot(id, email)` để NVBH chọn shipper |
 | `OrderFulfillmentPort` | ordering | delivery | `markShipping`, `markDelivered`, `markReturned(reason)`: shipper báo tiến trình giao |
 | `PurchaseVerifierPort` | ordering | review | `hasDelivered(accountId, orderLineId)`, `findDeliveredLine(...)` → `PurchasedLine` (kèm bookId) |
 | `OrderStatsPort`, `StockStatsPort`, `BookStatsPort`, `CashStatsPort` | ordering, inventory, catalog, payment | dashboard | Số liệu tổng hợp chỉ đọc |

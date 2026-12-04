@@ -4,9 +4,10 @@ spring:
   profiles:
     default: dev
     group:
-      # TẠM: dev kéo theo cổng giả của ordering cho tới khi catalog, inventory, profile, identity
-      # có cài đặt thật (xem com.bookstore.ordering.infrastructure.fake). Bỏ dòng này khi đã đủ.
+      # TẠM: dev và test kéo theo cổng giả catalog, inventory của ordering cho tới khi Dev 2 có cài đặt thật
+      # (xem com.bookstore.ordering.infrastructure.fake). Bỏ hai dòng này khi đã đủ.
       dev: fake-ports
+      test: fake-ports
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/bookstore}
     username: ${DB_USER:bookstore}
@@ -21,6 +22,10 @@ spring:
     enabled: true
     locations: classpath:db/migration
     create-schemas: true
+    # DB dựng bằng Dockerfile.db đã chạy sẵn V1..V9; Flyway coi đó là mốc gốc, chỉ chạy file từ V10 trở đi.
+    # DB trống (không qua Docker) vẫn được Flyway migrate đủ từ V1.
+    baseline-on-migrate: true
+    baseline-version: 9
 
 app:
   jwt:
@@ -31,6 +36,13 @@ app:
     shipping:
       flat-fee: 30000      # phí giao hàng, VND
       free-from: 300000    # tạm tính từ mức này được miễn phí
+
+springdoc:
+  swagger-ui:
+    doc-expansion: none          # mở trang là thu gọn hết, bấm vào nhóm/API mới xổ ra
+    tags-sorter: alpha
+    operations-sorter: method
+    persist-authorization: true  # giữ token Authorize khi tải lại trang
 
 management:
   endpoints:

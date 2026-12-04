@@ -1,7 +1,6 @@
 package com.bookstore.ordering.web;
 
 import com.bookstore.ordering.application.CartService;
-import com.bookstore.ordering.application.AddressView;
 import com.bookstore.ordering.application.CartView;
 import com.bookstore.ordering.application.CheckoutPreview;
 import com.bookstore.ordering.application.CheckoutFacade;
@@ -19,7 +18,6 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -60,7 +58,7 @@ class OrderingControllersTest {
     }
 
     @Test
-    @WithMockUser(username = CUSTOMER_ID, roles = "CUSTOMER")
+    @WithCurrentUser(id = CUSTOMER_ID, role = "CUSTOMER")
     void customer_reads_own_cart_by_principal_id() throws Exception {
         when(carts.getCart(UUID.fromString(CUSTOMER_ID))).thenReturn(emptyCart());
         mvc.perform(get("/api/cart"))
@@ -69,34 +67,32 @@ class OrderingControllersTest {
     }
 
     @Test
-    @WithMockUser(username = CUSTOMER_ID, roles = "CUSTOMER")
+    @WithCurrentUser(id = CUSTOMER_ID, role = "CUSTOMER")
     void checkout_preview_json_matches_fe_types() throws Exception {
         var line = new CartView.Line(UUID.randomUUID(), "Tắt đèn", "tat-den", null, 60_000, 1, 60_000, true, 5);
         var cart = new CartView(List.of(line), 1, 60_000, 30_000, 90_000, 300_000L, 10, List.of());
-        var address = new AddressView(UUID.randomUUID(), "A", "0905", "12 Lê Duẩn", true);
-        when(checkout.preview(UUID.fromString(CUSTOMER_ID))).thenReturn(new CheckoutPreview(cart, List.of(address), "CASH"));
+        when(checkout.preview(UUID.fromString(CUSTOMER_ID))).thenReturn(new CheckoutPreview(cart, "CASH"));
         mvc.perform(get("/api/checkout/preview"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.addresses[0].isDefault").value(true))
                 .andExpect(jsonPath("$.cart.lines[0].active").value(true))
                 .andExpect(jsonPath("$.cart.lines[0].availableQuantity").value(5))
                 .andExpect(jsonPath("$.paymentMethod").value("CASH"));
     }
 
     @Test
-    @WithMockUser(username = CUSTOMER_ID, roles = "CUSTOMER")
+    @WithCurrentUser(id = CUSTOMER_ID, role = "CUSTOMER")
     void customer_cannot_use_staff_api() throws Exception {
         mvc.perform(get("/api/staff/orders")).andExpect(status().isForbidden());
     }
 
     @Test
-    @WithMockUser(username = STAFF_ID, roles = "SALES_STAFF")
+    @WithCurrentUser(id = STAFF_ID, role = "SALES_STAFF")
     void staff_cannot_use_cart() throws Exception {
         mvc.perform(get("/api/cart")).andExpect(status().isForbidden());
     }
 
     @Test
-    @WithMockUser(username = CUSTOMER_ID, roles = "CUSTOMER")
+    @WithCurrentUser(id = CUSTOMER_ID, role = "CUSTOMER")
     void validation_errors_are_mapped_per_field() throws Exception {
         mvc.perform(post("/api/cart/items").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bookId\":\"" + UUID.randomUUID() + "\",\"quantity\":11}"))
@@ -105,7 +101,7 @@ class OrderingControllersTest {
     }
 
     @Test
-    @WithMockUser(username = CUSTOMER_ID, roles = "CUSTOMER")
+    @WithCurrentUser(id = CUSTOMER_ID, role = "CUSTOMER")
     void place_order_returns_201() throws Exception {
         var id = UUID.randomUUID();
         when(checkout.placeOrder(any())).thenReturn(new PlacedOrder(id, "DH261204000001", 130_000));
@@ -116,7 +112,7 @@ class OrderingControllersTest {
     }
 
     @Test
-    @WithMockUser(username = CUSTOMER_ID, roles = "CUSTOMER")
+    @WithCurrentUser(id = CUSTOMER_ID, role = "CUSTOMER")
     void checkout_problems_are_422_with_issues_and_price_change_is_409() throws Exception {
         var body = "{\"addressId\":\"" + UUID.randomUUID() + "\",\"expectedTotal\":1}";
         when(checkout.placeOrder(any())).thenThrow(new CheckoutRejectedException(List.of(
@@ -133,7 +129,7 @@ class OrderingControllersTest {
     }
 
     @Test
-    @WithMockUser(username = CUSTOMER_ID, roles = "CUSTOMER")
+    @WithCurrentUser(id = CUSTOMER_ID, role = "CUSTOMER")
     void not_found_is_404_and_reason_is_required() throws Exception {
         var orderId = UUID.randomUUID();
         when(queries.myOrder(any(), eq(orderId))).thenThrow(new DomainException("ORDER_NOT_FOUND", "Không tìm thấy đơn hàng"));
@@ -147,7 +143,7 @@ class OrderingControllersTest {
     }
 
     @Test
-    @WithMockUser(username = STAFF_ID, roles = "SALES_STAFF")
+    @WithCurrentUser(id = STAFF_ID, role = "SALES_STAFF")
     void staff_list_and_confirm_pass_actor_role() throws Exception {
         when(queries.staffOrders(eq("PENDING"), isNull(), any())).thenReturn(new PageImpl<>(List.of()));
         mvc.perform(get("/api/staff/orders").param("status", "PENDING"))
@@ -163,7 +159,7 @@ class OrderingControllersTest {
     }
 
     @Test
-    @WithMockUser(username = STAFF_ID, roles = "ADMIN")
+    @WithCurrentUser(id = STAFF_ID, role = "ADMIN")
     void invalid_transition_is_422() throws Exception {
         var orderId = UUID.randomUUID();
         doThrow(new DomainException("ORDER_INVALID_TRANSITION", "Không thể chuyển đơn từ DELIVERED sang FAILED"))
