@@ -1,7 +1,9 @@
 package com.bookstore.ordering.web;
 
 import com.bookstore.ordering.application.CartService;
+import com.bookstore.ordering.application.AddressView;
 import com.bookstore.ordering.application.CartView;
+import com.bookstore.ordering.application.CheckoutPreview;
 import com.bookstore.ordering.application.CheckoutFacade;
 import com.bookstore.ordering.application.CheckoutIssueView;
 import com.bookstore.ordering.application.CheckoutRejectedException;
@@ -64,6 +66,21 @@ class OrderingControllersTest {
         mvc.perform(get("/api/cart"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.freeShippingThreshold").value(300000));
+    }
+
+    @Test
+    @WithMockUser(username = CUSTOMER_ID, roles = "CUSTOMER")
+    void checkout_preview_json_matches_fe_types() throws Exception {
+        var line = new CartView.Line(UUID.randomUUID(), "Tắt đèn", "tat-den", null, 60_000, 1, 60_000, true, 5);
+        var cart = new CartView(List.of(line), 1, 60_000, 30_000, 90_000, 300_000L, 10, List.of());
+        var address = new AddressView(UUID.randomUUID(), "A", "0905", "12 Lê Duẩn", true);
+        when(checkout.preview(UUID.fromString(CUSTOMER_ID))).thenReturn(new CheckoutPreview(cart, List.of(address), "CASH"));
+        mvc.perform(get("/api/checkout/preview"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.addresses[0].isDefault").value(true))
+                .andExpect(jsonPath("$.cart.lines[0].active").value(true))
+                .andExpect(jsonPath("$.cart.lines[0].availableQuantity").value(5))
+                .andExpect(jsonPath("$.paymentMethod").value("CASH"));
     }
 
     @Test
