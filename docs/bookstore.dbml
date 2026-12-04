@@ -220,22 +220,27 @@ Table ordering.order_status_history {
 Table delivery.deliveries {
   id uuid [pk]
   order_id uuid [not null, unique]
+  order_no varchar(20) [not null, note: 'ảnh chụp mã đơn từ OrderConfirmed']
   shipper_id uuid [not null, note: 'NVBH chọn khi xác nhận đơn']
   status delivery_status [not null, default: 'AWAITING_PICKUP']
   receiver_name varchar(150) [not null]
   receiver_phone varchar(20) [not null]
   address varchar(500) [not null]
   cod_amount bigint [not null]
-  return_reason varchar(500) [note: 'lý do khách không hài lòng, khi RETURNED']
+  reason varchar(500) [note: 'lý do khách trả (bắt buộc khi RETURNED), hoặc lý do thất bại/hủy từ ordering']
   assigned_at timestamptz [not null]
+  picked_up_at timestamptz [note: 'shipper nhận hàng đi giao']
   delivered_at timestamptz
-  indexes { (shipper_id, status) }
+  closed_at timestamptz [note: 'RETURNED/FAILED/CANCELLED']
+  version int [not null, default: 0]
+  indexes { (shipper_id, status, assigned_at) }
 }
 
 // ===================== payment (chỉ tiền mặt) =====================
 Table payment.cash_payments {
   id uuid [pk]
   order_id uuid [not null, unique]
+  order_no varchar(20) [not null, note: 'ảnh chụp mã đơn từ OrderConfirmed']
   amount bigint [not null]
   method payment_method [not null, default: 'CASH']
   status cash_status [not null, default: 'PENDING']
@@ -244,7 +249,13 @@ Table payment.cash_payments {
   remitted_to uuid [note: 'nhân viên nhận tiền nộp về']
   remitted_at timestamptz
   voided_at timestamptz
-  indexes { (collected_by, status) }
+  created_at timestamptz [not null]
+  version int [not null, default: 0]
+  indexes {
+    (collected_by, status)
+    (status, created_at)
+    remitted_at [note: 'partial: WHERE status = REMITTED, cho thống kê']
+  }
 }
 
 // ===================== review =====================
