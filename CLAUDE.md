@@ -6,7 +6,7 @@ Frontend: repo `Bookstore_Online_fe`, gọi API qua `/api` (Vite proxy sang `htt
 
 ## Lệnh
 ```
-docker compose up -d     # PostgreSQL 16 (db/user/password: bookstore)
+docker compose up -d --build   # PostgreSQL 16 dựng từ Dockerfile.db (db/user/password: bookstore)
 mvn spring-boot:run      # profile mặc định: dev
 mvn test                 # gồm ModularityTests (Spring Modulith) và LayerRulesTest (ArchUnit)
 mvn verify               # CI chạy lệnh này, phải xanh trước khi mở PR
@@ -256,12 +256,13 @@ public interface OrderQueries {
 
 ## Web
 - Controller trong `web/`, đường dẫn `/api/...` (vd `/api/orders`, `/api/staff/orders/{id}/confirm`). Request/response DTO là record trong `web/dto/`, có Bean Validation (`@NotNull`, `@Size`...).
-- **Hợp đồng bảo mật** (Dev 1 cài JWT theo đúng quy ước này, các module khác dựa vào nó):
-  - `Authentication.getName()` là **accountId** (UUID dạng chuỗi), tức `sub` của JWT.
-  - Quyền là `ROLE_ADMIN`, `ROLE_SALES_STAFF`, `ROLE_CUSTOMER`, `ROLE_SHIPPER` (mỗi tài khoản một role).
-  - Test controller bằng `@WithMockUser(username = "<uuid>", roles = "CUSTOMER")`.
-- Phân quyền bằng `@PreAuthorize("hasAnyRole('SALES_STAFF', 'ADMIN')")` (`@EnableMethodSecurity` đã bật ở `shared.infrastructure`). Kiểm tra sở hữu (khách chỉ xem đơn của mình, shipper chỉ chuyến được giao) làm trong use case/query bằng id người dùng hiện tại, không tin id gửi từ client.
-- Lỗi trả `ProblemDetail` (RFC 9457) qua `GlobalExceptionHandler`. FE hiện `detail`, lỗi theo trường nằm ở `errors`.
+- **Người dùng hiện tại** (Dev 1 đã cài JWT, xem `identity.infrastructure.security`):
+  - Lấy bằng `com.bookstore.shared.application.CurrentUser.get()` → `id()` (accountId), `role()` (`ADMIN`, `SALES_STAFF`, `CUSTOMER`, `SHIPPER`). Principal trong SecurityContext chính là `CurrentUser`; đừng dùng `Authentication.getName()`.
+  - Quyền Spring là `ROLE_<role>`, mỗi tài khoản một role.
+  - Test controller (`@WebMvcTest`): đặt principal là `CurrentUser`, vd `.with(authentication(new UsernamePasswordAuthenticationToken(new CurrentUser(id, "CUSTOMER"), null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")))))`. `@WithMockUser` không đủ vì principal không phải `CurrentUser`. Test tích hợp kế thừa `testsupport.IntegrationTestBase` (`accessTokenFor(role)`, `postJson`...).
+- Phân quyền bằng `@PreAuthorize("hasRole('SALES_STAFF') or hasRole('ADMIN')")` (`@EnableMethodSecurity` bật trong `SecurityConfig`). Kiểm tra sở hữu (khách chỉ xem đơn của mình, shipper chỉ chuyến được giao) làm trong use case/query bằng id người dùng hiện tại, không tin id gửi từ client.
+- Guest chỉ gọi được `POST /api/auth/*` và `GET` dưới `/api/books`, `/api/authors`, `/api/publishers`, `/api/categories`, `/api/reviews`. Cần đường dẫn công khai khác thì báo Dev 1 thêm vào `SecurityConfig`.
+- Lỗi trả `ProblemDetail` (RFC 9457) qua `shared.infrastructure.error.GlobalExceptionHandler`, mọi lỗi có `code`: `AUTH_*` → 401 (`AUTH_ACCOUNT_LOCKED` → 403), `*_NOT_FOUND` → 404, `DomainException` khác → 422, optimistic lock → 409 `CONCURRENT_MODIFICATION`, validation → 400 kèm `errors`. FE hiện `detail`. Module chỉ viết handler riêng (`@RestControllerAdvice(basePackages = ...)`) cho lỗi cần thêm trường.
 - Tiền là số nguyên VND (`long`), thời gian là `Instant` (ISO-8601 UTC), JSON camelCase.
 
 ## CSDL và migration
@@ -288,11 +289,9 @@ public interface OrderQueries {
 - Đổi chữ ký cổng hoặc sự kiện công khai phải báo cả nhóm. Chỉ thêm, không đổi/xóa sau khi chốt.
 - Nhánh `feature/<module>-<mô-tả>`, PR nhỏ, `mvn verify` phải xanh.
 
-## Việc nền tảng còn thiếu (Dev 1, cần trước khi các module chạy được)
-- [x] Migration tạo bảng `event_publication` (`V202612041000__shared_event_publication.sql`).
-- [x] Bean `Clock` (UTC) trong `shared.infrastructure`.
-- [x] `@EnableMethodSecurity` (`shared.infrastructure.MethodSecurityConfig`).
-- [ ] `GlobalExceptionHandler`: `DomainException` → 422 (code `*_NOT_FOUND` → 404), `ObjectOptimisticLockingFailureException` → 409, lỗi validation → 400 kèm `errors`.
-- [ ] `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)` để `Page` ra đúng định dạng FE đọc.
-- [ ] JWT filter + `SecurityFilterChain` theo "Hợp đồng bảo mật" ở mục Web; `CurrentUser` dùng chung.
-- [ ] `LayerRulesTest`: thêm rule "web không phụ thuộc domain"; xem xét `archRule.failOnEmptyShould=false` (`src/test/resources/archunit.properties`) khi các tầng còn trống.
+## Nền tảng có sẵn (Dev 1, xem `docs/TIEN_DO_DEV1.md`)
+- `CurrentUser`, JWT + `SecurityConfig` (`@EnableMethodSecurity`), bean `Clock` (UTC), `AuditLogger`, `GlobalExceptionHandler`, `@EnableSpringDataWebSupport(VIA_DTO)`.
+- Bảng `event_publication` nằm trong `V9__shared_audit.sql`.
+- `LayerRulesTest` có rule "web không phụ thuộc domain"; `archRule.failOnEmptyShould=false`.
+- Test tích hợp: `testsupport.IntegrationTestBase` (Testcontainers 1.21, hoặc `TEST_DB_URL`), profile `test`.
+- Chạy DB: `docker compose up -d --build` (dựng từ `Dockerfile.db`); Flyway `baseline-version: 9`. Tài khoản mẫu profile `dev`: xem `docs/TIEN_DO_DEV1.md`.

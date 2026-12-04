@@ -17,12 +17,23 @@ spring:
     enabled: true
     locations: classpath:db/migration
     create-schemas: true
+    # DB dựng bằng Dockerfile.db đã chạy sẵn V1..V9; Flyway coi đó là mốc gốc, chỉ chạy file từ V10 trở đi.
+    # DB trống (không qua Docker) vẫn được Flyway migrate đủ từ V1.
+    baseline-on-migrate: true
+    baseline-version: 9
 
 app:
   jwt:
     secret: ${JWT_SECRET:change-me-change-me-change-me-change-me-32b}   # >= 32 byte; đặt biến môi trường khi chạy thật
     access-ttl: 15m
     refresh-ttl: 7d
+
+springdoc:
+  swagger-ui:
+    doc-expansion: none          # mở trang là thu gọn hết, bấm vào nhóm/API mới xổ ra
+    tags-sorter: alpha
+    operations-sorter: method
+    persist-authorization: true  # giữ token Authorize khi tải lại trang
 
 management:
   endpoints:
