@@ -289,6 +289,25 @@ public interface OrderQueries {
 - Đổi chữ ký cổng hoặc sự kiện công khai phải báo cả nhóm. Chỉ thêm, không đổi/xóa sau khi chốt.
 - Nhánh `feature/<module>-<mô-tả>`, PR nhỏ, `mvn verify` phải xanh.
 
+### Commit message (Conventional Commits)
+Dòng đầu `<type>(<scope>): <mô tả>`: tiếng Việt không dấu, viết thường, không chấm cuối, tối đa 72 ký tự.
+
+| type | Khi nào |
+|---|---|
+| `feat` | Thêm chức năng, API, trang, migration mới |
+| `fix` | Sửa lỗi |
+| `refactor` | Đổi cấu trúc code, không đổi hành vi (kể cả merge `main` có sửa code cho khớp) |
+| `test` | Thêm/sửa test |
+| `docs` | Chỉ sửa tài liệu (`*.md`, dbml, `CLAUDE.md`) |
+| `chore` | Việc lặt vặt không đụng code chạy: merge thuần `chore(merge): ...`, dọn file, cấu hình |
+| `build`, `ci`, `perf`, `style` | Build/dependency, CI, hiệu năng, định dạng code |
+
+- `scope` là tên module (`ordering`, `identity`, `catalog`, `shared`, `contracts`...); đụng nhiều module thì liệt kê `feat(shared,identity): ...` hoặc bỏ scope.
+- Thân (không bắt buộc): cách dòng đầu một dòng trống, gạch đầu dòng nói đã đổi gì và vì sao.
+- Đổi/xóa chữ ký cổng, sự kiện công khai hoặc API đã có (phá tương thích): thêm `!`, vd `feat(identity)!: ...`, và dòng `BREAKING CHANGE: ...` trong thân.
+- Ví dụ: `feat(ordering): them API huy don cho khach`, `fix(profile): sua loi dat dia chi mac dinh`, `docs: cap nhat quy uoc migration`.
+- Chỉ sửa lịch sử (amend, rebase, force push) trên nhánh feature của mình, push bằng `--force-with-lease`. Không bao giờ force push `main`.
+
 ## Nền tảng có sẵn (Dev 1, xem `docs/TIEN_DO_DEV1.md`)
 - `CurrentUser`, JWT + `SecurityConfig` (`@EnableMethodSecurity`), bean `Clock` (UTC), `AuditLogger`, `GlobalExceptionHandler`, `@EnableSpringDataWebSupport(VIA_DTO)`.
 - Bảng `event_publication` nằm trong `V9__shared_audit.sql`.
