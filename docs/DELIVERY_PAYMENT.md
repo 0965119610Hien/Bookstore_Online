@@ -1,0 +1,121 @@
+# Module delivery, payment, dashboard (Dev 4)
+
+Giao hàng COD, thu tiền mặt, trang tổng quan cho Admin. Quy ước chung: `CLAUDE.md`; thiết kế tổng: `TONG_HOP.md`; đơn hàng: `ORDERING.md`.
+
+## 1. Quy tắc nghiệp vụ đã chốt
+
+| Chủ đề | Quy tắc |
+|---|---|
+| Tạo chuyến giao | Khi NVBH xác nhận đơn (`OrderConfirmed`): một đơn đúng một chuyến giao, giao cho shipper NVBH đã chọn. Chụp lại mã đơn, người nhận, SĐT, địa chỉ, tiền COD |
+| Thao tác shipper | Chỉ shipper được giao mới thấy và thao tác được chuyến giao (người khác nhận **404**, không lộ sự tồn tại). Nhận hàng, giao xong, khách trả (**bắt buộc lý do**, tối đa 500 ký tự) |
+| Đồng bộ đơn hàng | Mỗi thao tác shipper đổi chuyến giao rồi gọi `OrderFulfillmentPort` **trong cùng giao dịch**. Ordering từ chối (đơn đã bị hủy, sai shipper) thì không có gì thay đổi, shipper nhận **422** kèm `detail` |
+| Hủy / thất bại | NVBH hủy đơn đã xác nhận → chuyến giao CANCELLED; NVBH đánh dấu giao thất bại → FAILED (delivery nghe sự kiện, lý do lấy từ đơn) |
+| Khoản thu | Mở khi đơn được xác nhận, số tiền = tổng đơn (gồm phí giao). Chỉ phương thức `CASH` (Strategy `PaymentMethod`, thêm phương thức mới chỉ cần thêm bean) |
+| Thu tiền | Đơn giao xong (`OrderDelivered`) → COLLECTED, `collectedBy` = shipper giao. Shipper đang giữ tiền cho tới khi nộp về |
+| Nộp tiền | NVBH/Admin xác nhận đã nhận tiền → REMITTED, `remittedTo` = người xác nhận, ghi `shared.audit_logs` (`CASH_REMITTED`). Xác nhận theo lô tối đa 100 khoản, **tất cả hoặc không** |
+| Không thu | Hủy sau xác nhận, khách trả, giao thất bại → VOIDED. Tiền đã COLLECTED không bao giờ bị VOIDED |
+| Dashboard | Chỉ ADMIN, chỉ đọc, không có bảng riêng: ghép số liệu từ `OrderStatsPort` (Dev 3) và `CashStatsPort` (payment) |
+
+Vòng đời (State pattern, enum có bảng chuyển hợp lệ):
+
+```
+Delivery:    AWAITING_PICKUP → IN_TRANSIT (shipper nhận hàng) | CANCELLED (NVBH hủy đơn đã xác nhận)
+             IN_TRANSIT      → DELIVERED (giao xong) | RETURNED (khách trả, có lý do) | FAILED (NVBH đánh dấu)
+CashPayment: PENDING   → COLLECTED (đơn giao xong) | VOIDED (hủy sau xác nhận / khách trả / thất bại)
+             COLLECTED → REMITTED (NVBH/Admin xác nhận nhận tiền)
+```
+
+| Đơn hàng | Chuyến giao | Khoản thu | Do ai |
+|---|---|---|---|
+| CONFIRMED | AWAITING_PICKUP | PENDING | NVBH xác nhận |
+| SHIPPING | IN_TRANSIT | PENDING | Shipper nhận hàng |
+| DELIVERED | DELIVERED | COLLECTED → REMITTED | Shipper giao xong; NVBH xác nhận nộp tiền |
+| RETURNED | RETURNED | VOIDED | Shipper ghi khách trả |
+| FAILED | FAILED | VOIDED | NVBH đánh dấu thất bại |
+| CANCELLED (từ CONFIRMED) | CANCELLED | VOIDED | NVBH hủy |
+
+## 2. REST API
+
+Đăng nhập bằng JWT của identity; id người dùng luôn lấy từ token (`CurrentUser`), không nhận từ client. Tiền là số nguyên VND, thời gian ISO-8601 UTC. Danh sách trả `PagedModel` (`{ content, page: { number, size, totalElements, totalPages } }`, trang từ 0).
+
+### Shipper (`ROLE_SHIPPER`)
+
+| Method | URL | Body | Trả về |
+|---|---|---|---|
+| GET | `/api/shipper/deliveries?status&page&size` | – | `PagedModel<DeliverySummaryView>`: chỉ chuyến của mình, mới giao trước, tối đa 50/trang |
+| GET | `/api/shipper/deliveries/{id}` | – | `DeliveryDetailView` |
+| POST | `/api/shipper/deliveries/{id}/pick-up` | – | `DeliveryDetailView` (đơn → SHIPPING) |
+| POST | `/api/shipper/deliveries/{id}/deliver` | – | `DeliveryDetailView` (đơn → DELIVERED) |
+| POST | `/api/shipper/deliveries/{id}/return` | `{ reason }` | `DeliveryDetailView` (đơn → RETURNED) |
+
+### NVBH, Admin (`ROLE_SALES_STAFF`, `ROLE_ADMIN`)
+
+| Method | URL | Body | Trả về |
+|---|---|---|---|
+| GET | `/api/staff/payments?status&shipperId&q&page&size` | – | `PagedModel<CashPaymentView>`, mới tạo trước, tối đa 100/trang. `shipperId` lọc theo shipper đã thu; `q` khớp một phần mã đơn |
+| GET | `/api/staff/payments/outstanding` | – | `ShipperCashView[]`: tiền COLLECTED gom theo shipper, nhiều nhất trước |
+| GET | `/api/staff/payments/{id}` | – | `CashPaymentView` |
+| POST | `/api/staff/payments/{id}/remit` | – | `CashPaymentView` |
+| POST | `/api/staff/payments/remit` | `{ paymentIds: UUID[] }` (1..100) | `{ count, amount }` |
+
+Email shipper: FE gọi `GET /api/staff/shippers` (ordering, chỉ shipper đang hoạt động). Shipper đã bị khóa thì hiện mã rút gọn.
+
+### Admin (`ROLE_ADMIN`)
+
+| Method | URL | Trả về |
+|---|---|---|
+| GET | `/api/admin/dashboard?from&to&top` | `DashboardView`. `from`, `to` dạng `yyyy-MM-dd`, tính cả hai đầu, theo giờ Việt Nam; mặc định 30 ngày gần nhất, tối đa 366 ngày. `top` (1..50, mặc định 10) giới hạn số sách bán chạy và số shipper |
+
+### Kiểu dữ liệu
+
+```
+DeliverySummaryView { id, orderId, orderNo, status, receiverName, receiverPhone, address, codAmount,
+                      assignedAt, pickedUpAt, deliveredAt }
+DeliveryDetailView  = DeliverySummaryView + { reason, closedAt, actions: string[] }
+                      actions: AWAITING_PICKUP → ["PICK_UP"]; IN_TRANSIT → ["DELIVER", "RETURN"]; còn lại → []
+CashPaymentView     { id, orderId, orderNo, amount, method, status, collectedBy, collectedAt,
+                      remittedTo, remittedAt, voidedAt, createdAt }
+ShipperCashView     { shipperId, count, amount }
+RemittanceResult    { count, amount }
+DashboardView       { range: { from, to, start, end, zone },
+                      revenue: { orderCount, subtotal, total },          // đơn DELIVERED trong kỳ
+                      ordersByStatus: { PENDING: n, ... },               // toàn bộ, đủ 8 trạng thái
+                      bestSellers: [{ bookId, title, quantity, revenue }],
+                      cash: { outstandingCount, outstandingAmount,       // đang ở chỗ shipper (hiện tại)
+                              remittedCount, remittedAmount,             // đã nộp về trong kỳ
+                              outstandingByShipper: [{ shipperId, count, amount }] },
+                      generatedAt }
+```
+
+### Lỗi (ProblemDetail, luôn có `detail` tiếng Việt và `code`)
+
+| HTTP | `code` |
+|---|---|
+| 400 | `VALIDATION_FAILED` (`errors: { reason \| paymentIds: message }`), id hoặc ngày sai định dạng |
+| 401 / 403 | Chưa đăng nhập / sai role |
+| 404 | `DELIVERY_NOT_FOUND` (kể cả chuyến của shipper khác), `PAYMENT_NOT_FOUND` |
+| 409 | `CONCURRENT_MODIFICATION` (hai người cùng xác nhận một khoản, hai tab cùng thao tác một chuyến) |
+| 422 | `DELIVERY_INVALID_TRANSITION`, `DELIVERY_STATUS_INVALID`, `DELIVERY_REASON_REQUIRED`, `PAYMENT_INVALID_TRANSITION`, `PAYMENT_STATUS_INVALID`, `PAYMENT_BATCH_EMPTY`, `PAYMENT_BATCH_TOO_LARGE`, `DASHBOARD_RANGE_INVALID`; lỗi từ ordering khi shipper thao tác (`ORDER_INVALID_TRANSITION`, `ORDER_WRONG_SHIPPER`) |
+
+## 3. Dành cho các module khác
+
+| Hợp đồng | Chủ | Dùng bởi | Ghi chú |
+|---|---|---|---|
+| `payment.CashStatsPort` | payment (Dev 4) | dashboard | `outstanding()` → `CashTotal(count, amount)` tiền COLLECTED; `outstandingByShipper(limit)` → `ShipperCash(shipperId, count, amount)[]`; `remitted(from, to)` → `CashTotal` theo `remitted_at` trong [from, to) |
+
+Delivery và payment **không phát sự kiện** và không phụ thuộc nhau. Delivery báo ngược cho ordering bằng `OrderFulfillmentPort` (không có `DeliveryStarted/Completed/Returned` như bản thiết kế cũ trong `BookStore_DDD.html`). Không nghe `OrderRejected`: đơn bị từ chối khi còn PENDING nên chưa có chuyến giao hay khoản thu.
+
+## 4. Lưu trữ
+
+- `V6__delivery.sql`: `delivery.deliveries`, `order_id` unique, FK sang `ordering.orders` và `identity.accounts`, CHECK cho trạng thái và mốc thời gian theo trạng thái (RETURNED phải có lý do...).
+- `V7__payment.sql`: `payment.cash_payments`, `order_id` unique, `method` chỉ `CASH`, CHECK người thu/người nhận/mốc thời gian theo trạng thái.
+- Cả hai bảng có `version` (optimistic lock). Đổi V6/V7 thì dựng lại DB dev: `docker compose down -v && docker compose up -d --build`.
+
+## 5. Còn lại / giới hạn đã biết
+
+- **Chờ Dev 2:** tồn kho thấp và số đầu sách trên dashboard cần `inventory.StockStatsPort` và `catalog.BookStatsPort` (chưa có). Dashboard chưa có các khối này, không dùng số giả.
+- Listener chạy sau khi giao dịch của ordering commit, trong giao dịch riêng, có thể chạy lại (Event Publication Registry) nên đều idempotent. Nếu sự kiện đóng (hủy, thất bại, trả) tới khi chưa có chuyến giao/khoản thu, hoặc trạng thái lệch, listener chỉ ghi log WARN; đơn hàng vẫn là nguồn sự thật (shipper bấm nhận hàng sẽ bị ordering từ chối).
+- `OrderDelivered` tới trước `OrderConfirmed` (listener mở khoản thu đang chờ chạy lại): payment mở và ghi COLLECTED ngay để tiền shipper giữ không mất dấu.
+- Shipper chưa xem được danh sách sách trong đơn (chuyến giao không chụp dòng đơn); cần thì xin ordering thêm cổng đọc.
+- `ordersByStatus` là số hiện tại, không theo kỳ (`OrderStatsPort.countByStatus()` không nhận khoảng thời gian).
+- Test: domain JUnit thuần; `DeliveryPersistenceIntegrationTest`, `PaymentPersistenceIntegrationTest` (`@DataJpaTest` + Testcontainers); controller `@WebMvcTest`; tích hợp `DeliveryApiIntegrationTest`, `PaymentApiIntegrationTest`, `DashboardApiIntegrationTest`, và toàn luồng `CodFulfillmentFlowIntegrationTest`.
