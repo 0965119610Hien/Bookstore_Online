@@ -6,7 +6,7 @@ Frontend: repo `Bookstore_Online_fe`, gọi API qua `/api` (Vite proxy sang `htt
 
 ## Lệnh
 ```
-docker compose up -d     # PostgreSQL 16 (db/user/password: bookstore)
+docker compose up -d --build   # PostgreSQL 16 dựng từ Dockerfile.db (db/user/password: bookstore)
 mvn spring-boot:run      # profile mặc định: dev
 mvn test                 # gồm ModularityTests (Spring Modulith) và LayerRulesTest (ArchUnit)
 mvn verify               # CI chạy lệnh này, phải xanh trước khi mở PR
@@ -43,7 +43,7 @@ com/bookstore/
 | `web` | `application` (use case, command, view) | `domain` (dùng String/UUID/long thay cho kiểu domain) |
 
 - Module khác chỉ được dùng **gốc package** của module (cổng, sự kiện, snapshot). Package con là nội bộ, Spring Modulith sẽ báo lỗi nếu import. Riêng `shared` là module OPEN, ai cũng dùng được package con của nó.
-- Gọi đồng bộ chỉ đi một chiều: `catalog, identity, profile → inventory → ordering → review`. Chiều ngược lại chỉ dùng sự kiện. `dashboard` chỉ gọi `*StatsPort`.
+- **Mọi phụ thuộc chỉ đi một chiều**: `catalog, identity, profile → inventory → ordering → review, delivery, payment → dashboard`. "Phụ thuộc" gồm cả **gọi cổng** và **nghe sự kiện**: listener import record sự kiện nên phụ thuộc module phát, và Spring Modulith báo vòng nếu hai module nghe sự kiện của nhau. Module sau muốn báo ngược cho module trước thì **gọi cổng của module trước** (vd delivery gọi `ordering.OrderFulfillmentPort`), không phát sự kiện cho nó nghe. Chi tiết: `docs/TONG_HOP.md` mục 3.
 - Chéo module chỉ giữ `UUID`: không `@ManyToOne` sang entity module khác, không JOIN bảng module khác.
 - Sự kiện và snapshot là record chỉ chứa `UUID`, `String`, `long`, `int`, `Instant`, enum công khai hoặc record snapshot khác. Không đưa aggregate/entity vào.
 - `shared/` chỉ chứa thứ không có nghiệp vụ của module nào. Sửa `shared` phải qua chủ module (Dev 1).
@@ -237,7 +237,8 @@ public class ConfirmOrderUseCase {
 }
 ```
 - Command là record trong `application/` chỉ chứa kiểu đơn giản (UUID, String, long), web tạo command từ request DTO.
-- Bên nghe sự kiện ở module khác dùng `@ApplicationModuleListener` (chạy sau commit, giao dịch riêng). Listener nằm ở `application/` của module nghe.
+- Bên nghe sự kiện ở module khác dùng `@ApplicationModuleListener` (chạy sau commit, giao dịch riêng). Listener nằm ở `application/` của module nghe, và chỉ nghe sự kiện của module **đứng trước** nó (xem quy tắc phụ thuộc).
+- Thao tác phải khớp tuyệt đối với thay đổi của aggregate (vd tồn kho khi đổi trạng thái đơn) thì gọi cổng trong **cùng giao dịch**, không dùng sự kiện.
 
 ### 6. Đọc dữ liệu cho màn hình (CQRS nhẹ)
 Ghi luôn đi qua aggregate. **Đọc danh sách, phân trang, chi tiết để hiển thị** thì không dựng aggregate: khai báo interface trong `application/query/`, cài đặt trong `infrastructure/persistence/` bằng JPQL constructor expression hoặc projection.
@@ -255,20 +256,25 @@ public interface OrderQueries {
 
 ## Web
 - Controller trong `web/`, đường dẫn `/api/...` (vd `/api/orders`, `/api/staff/orders/{id}/confirm`). Request/response DTO là record trong `web/dto/`, có Bean Validation (`@NotNull`, `@Size`...).
-- Phân quyền bằng `@PreAuthorize("hasRole('SALES_STAFF') or hasRole('ADMIN')")`. Kiểm tra sở hữu (khách chỉ xem đơn của mình, shipper chỉ chuyến được giao) làm trong use case/query bằng id người dùng hiện tại, không tin id gửi từ client.
-- Lỗi trả `ProblemDetail` (RFC 9457) qua `GlobalExceptionHandler`. FE hiện `detail`, lỗi theo trường nằm ở `errors`.
+- **Người dùng hiện tại** (Dev 1 đã cài JWT, xem `identity.infrastructure.security`):
+  - Lấy bằng `com.bookstore.shared.application.CurrentUser.get()` → `id()` (accountId), `role()` (`ADMIN`, `SALES_STAFF`, `CUSTOMER`, `SHIPPER`). Principal trong SecurityContext chính là `CurrentUser`; đừng dùng `Authentication.getName()`.
+  - Quyền Spring là `ROLE_<role>`, mỗi tài khoản một role.
+  - Test controller (`@WebMvcTest`): đặt principal là `CurrentUser`, vd `.with(authentication(new UsernamePasswordAuthenticationToken(new CurrentUser(id, "CUSTOMER"), null, List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")))))`. `@WithMockUser` không đủ vì principal không phải `CurrentUser`. Test tích hợp kế thừa `testsupport.IntegrationTestBase` (`accessTokenFor(role)`, `postJson`...).
+- Phân quyền bằng `@PreAuthorize("hasRole('SALES_STAFF') or hasRole('ADMIN')")` (`@EnableMethodSecurity` bật trong `SecurityConfig`). Kiểm tra sở hữu (khách chỉ xem đơn của mình, shipper chỉ chuyến được giao) làm trong use case/query bằng id người dùng hiện tại, không tin id gửi từ client.
+- Guest chỉ gọi được `POST /api/auth/*` và `GET` dưới `/api/books`, `/api/authors`, `/api/publishers`, `/api/categories`, `/api/reviews`. Cần đường dẫn công khai khác thì báo Dev 1 thêm vào `SecurityConfig`.
+- Lỗi trả `ProblemDetail` (RFC 9457) qua `shared.infrastructure.error.GlobalExceptionHandler`, mọi lỗi có `code`: `AUTH_*` → 401 (`AUTH_ACCOUNT_LOCKED` → 403), `*_NOT_FOUND` → 404, `DomainException` khác → 422, optimistic lock → 409 `CONCURRENT_MODIFICATION`, validation → 400 kèm `errors`. FE hiện `detail`. Module chỉ viết handler riêng (`@RestControllerAdvice(basePackages = ...)`) cho lỗi cần thêm trường.
 - Tiền là số nguyên VND (`long`), thời gian là `Instant` (ISO-8601 UTC), JSON camelCase.
 
 ## CSDL và migration
 - Mỗi module một schema PostgreSQL, FK thật kể cả chéo module, `ON DELETE RESTRICT`. Không xóa cứng sách/tài khoản, đổi `status`.
-- Migration V1 đến V9 có tên cố định, mỗi người chỉ sửa file của mình đến lần merge đầu. Sau đó thêm file mới `V<yyyyMMddHHmm>__mo_ta.sql`, không sửa file đã merge.
+- Migration cố định **9 file V1 đến V9** cho cả dự án, không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
 - Cột enum: dùng `varchar(20)` + `CHECK (col IN (...))` thay cho kiểu enum native của PostgreSQL, để khớp `@Enumerated(EnumType.STRING)` mà không cần cấu hình thêm. (Nếu đã dùng enum native thì entity phải thêm `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`.)
 - Bảng có `version int not null default 0` cho mọi aggregate root.
 
 ## Kiểm thử
 - Domain: unit test thuần JUnit, không Spring, không DB (vd bảng chuyển trạng thái hợp lệ/không hợp lệ của `OrderStatus`).
 - Adapter/query: `@DataJpaTest` + Testcontainers PostgreSQL, để Flyway chạy migration thật.
-- Phụ thuộc module khác chưa có: viết `Fake…Port` trong `src/test` hoặc bean `@Profile("dev")`, bỏ đi khi module thật đã merge.
+- Phụ thuộc module khác chưa có: viết `Fake…Port` trong `src/test`, hoặc bean `@Profile("fake-ports")` (profile `dev` và `test` tự bật, xem `application.yml`), bỏ đi khi module thật đã merge.
 - Không tắt hay nới `ModularityTests`/`LayerRulesTest` để cho qua; sửa code cho đúng ranh giới.
 
 ## Phân công và quy trình
@@ -283,10 +289,28 @@ public interface OrderQueries {
 - Đổi chữ ký cổng hoặc sự kiện công khai phải báo cả nhóm. Chỉ thêm, không đổi/xóa sau khi chốt.
 - Nhánh `feature/<module>-<mô-tả>`, PR nhỏ, `mvn verify` phải xanh.
 
-## Việc nền tảng còn thiếu (Dev 1, cần trước khi các module chạy được)
-- [ ] Migration tạo bảng `event_publication` cho Event Publication Registry (`spring-modulith-starter-jpa` cần bảng này; `ddl-auto: validate` không tự tạo nên app không khởi động được).
-- [ ] Bean `Clock` (UTC) trong `shared.infrastructure`.
-- [ ] `GlobalExceptionHandler`: `DomainException` → 422 (code `*_NOT_FOUND` → 404), `ObjectOptimisticLockingFailureException` → 409, lỗi validation → 400 kèm `errors`.
-- [ ] `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)` để `Page` ra đúng định dạng FE đọc.
-- [ ] `CurrentUser` (lấy id và role người dùng hiện tại từ JWT) và `@EnableMethodSecurity`.
-- [ ] `LayerRulesTest`: thêm rule "web không phụ thuộc domain"; xem xét `archRule.failOnEmptyShould=false` (`src/test/resources/archunit.properties`) khi các tầng còn trống.
+### Commit message (Conventional Commits)
+Dòng đầu `<type>(<scope>): <mô tả>`: tiếng Việt không dấu, viết thường, không chấm cuối, tối đa 72 ký tự.
+
+| type | Khi nào |
+|---|---|
+| `feat` | Thêm chức năng, API, trang, migration mới |
+| `fix` | Sửa lỗi |
+| `refactor` | Đổi cấu trúc code, không đổi hành vi (kể cả merge `main` có sửa code cho khớp) |
+| `test` | Thêm/sửa test |
+| `docs` | Chỉ sửa tài liệu (`*.md`, dbml, `CLAUDE.md`) |
+| `chore` | Việc lặt vặt không đụng code chạy: merge thuần `chore(merge): ...`, dọn file, cấu hình |
+| `build`, `ci`, `perf`, `style` | Build/dependency, CI, hiệu năng, định dạng code |
+
+- `scope` là tên module (`ordering`, `identity`, `catalog`, `shared`, `contracts`...); đụng nhiều module thì liệt kê `feat(shared,identity): ...` hoặc bỏ scope.
+- Thân (không bắt buộc): cách dòng đầu một dòng trống, gạch đầu dòng nói đã đổi gì và vì sao.
+- Đổi/xóa chữ ký cổng, sự kiện công khai hoặc API đã có (phá tương thích): thêm `!`, vd `feat(identity)!: ...`, và dòng `BREAKING CHANGE: ...` trong thân.
+- Ví dụ: `feat(ordering): them API huy don cho khach`, `fix(profile): sua loi dat dia chi mac dinh`, `docs: cap nhat quy uoc migration`.
+- Chỉ sửa lịch sử (amend, rebase, force push) trên nhánh feature của mình, push bằng `--force-with-lease`. Không bao giờ force push `main`.
+
+## Nền tảng có sẵn (Dev 1, xem `docs/TIEN_DO_DEV1.md`)
+- `CurrentUser`, JWT + `SecurityConfig` (`@EnableMethodSecurity`), bean `Clock` (UTC), `AuditLogger`, `GlobalExceptionHandler`, `@EnableSpringDataWebSupport(VIA_DTO)`.
+- Bảng `event_publication` nằm trong `V9__shared_audit.sql`.
+- `LayerRulesTest` có rule "web không phụ thuộc domain"; `archRule.failOnEmptyShould=false`.
+- Test tích hợp: `testsupport.IntegrationTestBase` (Testcontainers 1.21, hoặc `TEST_DB_URL`), profile `test`.
+- Chạy DB: `docker compose up -d --build` (dựng từ `Dockerfile.db`); Flyway `baseline-version: 9`. Tài khoản mẫu profile `dev`: xem `docs/TIEN_DO_DEV1.md`.

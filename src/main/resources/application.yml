@@ -3,6 +3,11 @@ spring:
     name: bookstore
   profiles:
     default: dev
+    group:
+      # TẠM: dev và test kéo theo cổng giả catalog, inventory của ordering cho tới khi Dev 2 có cài đặt thật
+      # (xem com.bookstore.ordering.infrastructure.fake). Bỏ hai dòng này khi đã đủ.
+      dev: fake-ports
+      test: fake-ports
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/bookstore}
     username: ${DB_USER:bookstore}
@@ -27,6 +32,10 @@ app:
     secret: ${JWT_SECRET:change-me-change-me-change-me-change-me-32b}   # >= 32 byte; đặt biến môi trường khi chạy thật
     access-ttl: 15m
     refresh-ttl: 7d
+  ordering:
+    shipping:
+      flat-fee: 30000      # phí giao hàng, VND
+      free-from: 300000    # tạm tính từ mức này được miễn phí
 
 springdoc:
   swagger-ui:

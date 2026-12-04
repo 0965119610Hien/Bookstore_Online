@@ -48,11 +48,9 @@ flowchart LR
     ordering --> identity
     inventory --> catalog
     review --> ordering
-    ordering -. OrderConfirmed/Failed .-> delivery
-    delivery -. DeliveryStarted/Completed/Returned .-> ordering
-    ordering -. Order* .-> inventory
-    ordering -. Order* .-> payment
-    delivery -. DeliveryCompleted/Returned .-> payment
+    delivery --> ordering
+    ordering -. OrderConfirmed/Cancelled/Failed .-> delivery
+    ordering -. OrderConfirmed/Cancelled/Delivered/Returned/Failed .-> payment
     review -. ReviewPublished/Hidden .-> catalog
     dashboard --> ordering
     dashboard --> inventory
@@ -62,8 +60,14 @@ flowchart LR
 
 Mũi tên liền là gọi trực tiếp qua cổng công khai. Mũi tên đứt là sự kiện miền (từ bên phát sang bên nghe).
 
+> **Sửa ngày 04/12/2026:** bản đầu cho rằng "chiều ngược lại đi bằng sự kiện nên không có vòng". Điều này **sai với Spring Modulith**: module nghe sự kiện phải import record sự kiện, nên nó **phụ thuộc** module phát. Đã thử: delivery nghe `OrderConfirmed` và ordering nghe `DeliveryStarted` thì `ModularityTests` báo `Cycle detected: delivery -> ordering -> delivery`. Vì vậy:
+> - ordering gọi thẳng inventory qua `StockReservationPort` cho cả giữ chỗ, nhả, chốt xuất, nhập lại (cùng giao dịch với đơn), inventory **không** nghe sự kiện `Order*`;
+> - delivery gọi `ordering.OrderFulfillmentPort` khi shipper nhận hàng, giao xong, khách trả, thay cho sự kiện `DeliveryStarted/Completed/Returned`;
+> - payment nghe sự kiện của ordering (`OrderDelivered`, `OrderReturned`...) thay vì của delivery.
+
 Quy tắc:
-- Đồng bộ chỉ đi **một chiều**: `catalog, identity, profile` → `inventory` → `ordering` → `review`. Chiều ngược lại **chỉ bằng sự kiện**, nên không có vòng phụ thuộc.
+- **Mọi phụ thuộc (gọi cổng và nghe sự kiện) chỉ đi một chiều**: `catalog, identity, profile` → `inventory` → `ordering` → `review`, `delivery`, `payment` → `dashboard`. Module "sau" được gọi cổng hoặc nghe sự kiện của module "trước", không bao giờ ngược lại. Cần báo ngược thì module sau gọi cổng của module trước.
+- **Lưu ý cho Dev 2:** `catalog` nghe `ReviewPublished/Hidden` (catalog → review) trong khi review → ordering → catalog sẽ thành vòng. Nên để review gọi một cổng của catalog (ví dụ `BookRatingPort.applyRating`) thay vì phát sự kiện.
 - Module chỉ gọi nhau qua **cổng ở gốc package** hoặc qua sự kiện. Entity JPA chỉ giữ `UUID` của module khác (không `@ManyToOne` chéo module), không JOIN bảng của module khác.
 - `dashboard` chỉ gọi `*StatsPort`, không module nào phụ thuộc vào nó.
 - Kiểm tra tự động: `ApplicationModules.verify()` (Spring Modulith) và ArchUnit chạy trong `mvn test`.
@@ -72,11 +76,12 @@ Quy tắc:
 
 | Cổng | Chủ | Người dùng | Việc làm |
 |---|---|---|---|
-| `BookQueryPort` | catalog | ordering, inventory | `findPrices(ids)`, `exists(id)` → `BookSnapshot` |
-| `StockReservationPort` | inventory | ordering | `reserve(orderId, lines)`, ném `OutOfStock` nếu thiếu |
-| `AddressQueryPort` | profile | ordering | `findAddress(accountId, addressId)` → `AddressSnapshot` |
-| `AccountQueryPort` | identity | ordering | `isActiveShipper(id)`, `listShippers()` để NVBH chọn shipper |
-| `PurchaseVerifierPort` | ordering | review | `hasDelivered(accountId, orderLineId)` |
+| `BookQueryPort` | catalog | ordering, inventory | `findByIds(ids)` → `Map<UUID, BookSnapshot>` (kèm cờ `active`), `exists(id)` |
+| `StockReservationPort` | inventory | ordering | `reserve(orderId, lines)` (ném `OutOfStockException`), `release`, `commit`, `restock` theo `orderId`, `availableQuantities(ids)`. Chạy trong giao dịch của ordering |
+| `AddressQueryPort` | profile | ordering | `findAddress(accountId, addressId)` → `Optional<AddressSnapshot>` (rỗng nếu không thuộc tài khoản). Sổ địa chỉ cho FE lấy ở `GET /api/profile` |
+| `AccountQueryPort` | identity | ordering | `isActiveShipper(id)`, `listShippers()` → `ShipperSnapshot(id, email)` để NVBH chọn shipper |
+| `OrderFulfillmentPort` | ordering | delivery | `markShipping`, `markDelivered`, `markReturned(reason)`: shipper báo tiến trình giao |
+| `PurchaseVerifierPort` | ordering | review | `hasDelivered(accountId, orderLineId)`, `findDeliveredLine(...)` → `PurchasedLine` (kèm bookId) |
 | `OrderStatsPort`, `StockStatsPort`, `BookStatsPort`, `CashStatsPort` | ordering, inventory, catalog, payment | dashboard | Số liệu tổng hợp chỉ đọc |
 
 ## 4. Vòng đời đơn hàng
@@ -94,7 +99,7 @@ stateDiagram-v2
     SHIPPING --> FAILED: Sales (lý do)
 ```
 
-| Chuyển trạng thái | Tồn kho | Tiền mặt (`CashPayment`) |
+| Chuyển trạng thái | Tồn kho (ordering gọi `StockReservationPort`, cùng giao dịch) | Tiền mặt (`CashPayment`) |
 |---|---|---|
 | đặt đơn → PENDING | Giữ chỗ `reserved += qty` (đồng bộ, cùng giao dịch) | – |
 | PENDING → REJECTED, → CANCELLED | Nhả giữ chỗ | `VOIDED` nếu đã tạo |
@@ -112,14 +117,15 @@ Giữ chỗ bằng câu lệnh nguyên tử: `UPDATE stock_items SET reserved = 
 |---|---|---|---|
 | `AccountRegistered` | identity | profile | Tạo hồ sơ rỗng |
 | `OrderConfirmed` | ordering | delivery, payment | Tạo `Delivery` (kèm shipperId, địa chỉ, tiền COD) và `CashPayment(PENDING)` |
-| `OrderRejected`, `OrderCancelled` | ordering | inventory, delivery, payment | Nhả giữ chỗ, hủy chuyến giao, hủy khoản thu |
-| `DeliveryStarted` | delivery | ordering | Order → SHIPPING |
-| `OrderShipping` | ordering | inventory | Chốt xuất kho |
-| `DeliveryCompleted` | delivery | ordering, payment | Order → DELIVERED, `COLLECTED` |
-| `DeliveryReturned` | delivery | ordering, payment | Order → RETURNED (kèm lý do khách), `VOIDED` |
-| `OrderReturned` | ordering | inventory | Nhập lại kho |
-| `OrderFailed` | ordering | inventory, delivery, payment | Nhập lại kho, Delivery → FAILED, `VOIDED` |
-| `ReviewPublished`, `ReviewHidden` | review | catalog | Tính lại `rating_avg`, `rating_count` |
+| `OrderRejected` | ordering | (chưa ai) | Kho đã nhả trong giao dịch của ordering |
+| `OrderCancelled` | ordering | delivery, payment | Hủy chuyến giao, `VOIDED` (chỉ khi `wasConfirmed()`); kho đã nhả |
+| `OrderShipping` | ordering | (chưa ai) | Kho đã chốt xuất trong giao dịch của ordering |
+| `OrderDelivered` | ordering | payment | `COLLECTED` (collectedBy = shipperId) |
+| `OrderReturned` | ordering | payment | `VOIDED`; kho đã nhập lại |
+| `OrderFailed` | ordering | delivery, payment | Delivery → FAILED, `VOIDED`; kho đã nhập lại |
+| `ReviewPublished`, `ReviewHidden` | review | catalog | Tính lại `rating_avg`, `rating_count` (xem lưu ý vòng phụ thuộc ở mục 3) |
+
+Shipper nhận hàng, giao xong, khách trả: delivery cập nhật `Delivery` rồi gọi `OrderFulfillmentPort` trong cùng giao dịch (không còn sự kiện `DeliveryStarted/Completed/Returned`).
 
 Triển khai: `ApplicationEventPublisher` + `@ApplicationModuleListener` (Spring Modulith). Nên bật Event Publication Registry để không mất sự kiện khi lỗi.
 
@@ -220,29 +226,29 @@ Cung cấp: `BookQueryPort`, `StockReservationPort`, `BookStatsPort`, `StockStat
 - [ ] Tìm kiếm sách bằng `BookSpecifications` (từ khóa, danh mục, khoảng giá, còn hàng), phân trang
 - [ ] `BookQueryPort` và `BookSnapshot`; listener `ReviewPublished/Hidden` cập nhật điểm trung bình
 - [ ] Inventory: nhập kho, xuất kho thủ công, điều chỉnh (Admin và Sales), sổ `StockMovement`
-- [ ] `StockReservationPort.reserve`, giữ chỗ nguyên tử; nhả, chốt xuất, nhập lại theo sự kiện `Order*`
+- [ ] `StockReservationPort`: `reserve` giữ chỗ nguyên tử; `release`, `commit`, `restock` theo `orderId` (ordering gọi trực tiếp, `@Transactional(propagation = MANDATORY)`); `availableQuantities`
 - [ ] **Test đồng thời:** nhiều luồng cùng đặt cuốn cuối cùng, chỉ một người thành công (Testcontainers)
 - [ ] Review: tạo (kiểm tra đã nhận hàng qua `PurchaseVerifierPort`, mỗi dòng đơn một lần), sửa của mình, xem theo sách
 - [ ] Kiểm duyệt (Sales và Admin): ẩn/hiện kèm lý do, lưu người thực hiện, phát sự kiện
 
 ### Phần 3: Dev 3 (`ordering`)
-Cung cấp: `PurchaseVerifierPort`, `OrderStatsPort`, sự kiện `Order*`. Cần: `BookQueryPort`, `StockReservationPort` (Dev 2), `AddressQueryPort`, `AccountQueryPort` (Dev 1), sự kiện `Delivery*` (Dev 4).
+Cung cấp: `PurchaseVerifierPort`, `OrderStatsPort`, `OrderFulfillmentPort`, sự kiện `Order*`. Cần: `BookQueryPort`, `StockReservationPort` (Dev 2), `AddressQueryPort`, `AccountQueryPort` (Dev 1).
 
 - [ ] Giỏ hàng: thêm, sửa số lượng, xóa, xem
 - [ ] `Order` với `OrderStatus` (State), `OrderLine`, `StatusChange`, `OrderFactory`
 - [ ] `CheckoutFacade`: chuỗi `PlacementRule` (giỏ rỗng, sách ẩn, số lượng tối đa, đủ tồn) → lấy giá → giữ chỗ → lưu, tất cả trong một giao dịch
 - [ ] Customer: xem đơn của mình, hủy khi PENDING
 - [ ] Sales: hàng đợi đơn, xác nhận (chọn shipper, kiểm tra qua `AccountQueryPort`), từ chối (lý do), hủy, đánh dấu FAILED (lý do), xem hóa đơn
-- [ ] Phát `OrderConfirmed/Rejected/Cancelled/Shipping/Returned/Failed`; nghe `DeliveryStarted/Completed/Returned`
+- [ ] Phát `OrderConfirmed/Rejected/Cancelled/Shipping/Delivered/Returned/Failed`; cài `OrderFulfillmentPort` cho delivery
 - [ ] `PurchaseVerifierPort`, `OrderStatsPort`
 - [ ] Test: bảng chuyển trạng thái hợp lệ và không hợp lệ (không cần DB), đặt đơn hết hàng, hoàn tiền kho khi từ chối
 
 ### Phần 4: Dev 4 (`delivery`, `payment`, `dashboard`)
-Cung cấp: `DeliveryStarted/Completed/Returned`, `CashStatsPort`. Cần: sự kiện `Order*` (Dev 3), các `*StatsPort` (Dev 2, 3).
+Cung cấp: `CashStatsPort`. Cần: sự kiện `Order*`, `OrderFulfillmentPort` (Dev 3), các `*StatsPort` (Dev 2, 3).
 
 - [ ] Delivery: tạo khi nghe `OrderConfirmed` (kèm shipperId, ảnh chụp địa chỉ, tiền COD); đóng khi nghe `OrderRejected/Cancelled/Failed`
-- [ ] Shipper: xem đơn được giao (chỉ của mình), nhận hàng đi giao, giao xong, khách trả (bắt buộc lý do)
-- [ ] Payment: tạo `PENDING` khi `OrderConfirmed`, `COLLECTED` khi giao xong, `VOIDED` khi đơn không thành, `REMITTED` khi Sales xác nhận nhận tiền
+- [ ] Shipper: xem đơn được giao (chỉ của mình), nhận hàng đi giao, giao xong, khách trả (bắt buộc lý do); mỗi thao tác gọi `OrderFulfillmentPort` trong cùng giao dịch
+- [ ] Payment: tạo `PENDING` khi `OrderConfirmed`, `COLLECTED` khi `OrderDelivered`, `VOIDED` khi `OrderCancelled` (đã xác nhận)/`OrderReturned`/`OrderFailed`, `REMITTED` khi Sales xác nhận nhận tiền
 - [ ] `PaymentMethod` (Strategy) với `CashPaymentMethod`; `CashStatsPort` (tiền shipper chưa nộp)
 - [ ] Dashboard (Admin): doanh thu, đơn theo trạng thái, sách bán chạy, tồn thấp, tiền chưa nộp, gọi qua các `StatsPort`
 - [ ] Test: shipper không xem được đơn của shipper khác, trả hàng không có lý do bị từ chối
@@ -250,13 +256,13 @@ Cung cấp: `DeliveryStarted/Completed/Returned`, `CashStatsPort`. Cần: sự k
 ### Mốc tích hợp
 1. **Phần 1 xong xác thực:** mọi người có `CurrentUser` và role để kiểm quyền.
 2. **Phần 1 và 2 xong cổng:** Dev 3 thay bản giả bằng cổng thật.
-3. **Phần 3 xong sự kiện `Order*`:** Dev 2 và Dev 4 nối vào, chạy thử luồng đặt đơn đến giao xong.
+3. **Phần 3 xong sự kiện `Order*` và `OrderFulfillmentPort`:** Dev 4 nối vào, Dev 2 cài `release/commit/restock`, chạy thử luồng đặt đơn đến giao xong.
 4. **Cuối cùng:** dashboard nối các `StatsPort`; chạy toàn bộ kịch bản ở mục 9.
 
 ### Quy tắc làm việc
 - Mỗi người chỉ sửa package module của mình. Cần sửa module khác thì mở PR để chủ module duyệt (`CODEOWNERS`).
 - Phụ thuộc chưa có thì viết `Fake…Port` trong `src/test` hoặc stub `@Profile("dev")`, bỏ đi khi module thật đã merge.
-- Migration V1 đến V9 có tên cố định, chỉ sửa file của mình đến lần merge đầu. Sau đó đổi schema bằng file mới `V<yyyyMMddHHmm>__mo_ta.sql`.
+- Migration cố định **9 file V1 đến V9** cho cả dự án, không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
 - Nhánh: `feature/<module>-<mô-tả>`; PR nhỏ, CI (`mvn verify` gồm Modulith và ArchUnit) phải xanh mới merge.
 - Phần 3 nặng nhất nhưng chỉ một module. Phần 4 nhẹ hơn và dashboard làm cuối, nên Dev 4 có thể hỗ trợ Dev 3 giữa chừng.
 
@@ -276,6 +282,7 @@ Cung cấp: `DeliveryStarted/Completed/Returned`, `CashStatsPort`. Cần: sự k
 | Rủi ro | Cách giảm |
 |---|---|
 | Module dính nhau | Spring Modulith `verify()` và ArchUnit chạy trong CI |
+| Vòng phụ thuộc qua sự kiện (listener cũng là phụ thuộc) | Phụ thuộc chỉ đi một chiều (mục 3); báo ngược bằng cổng của module trước |
 | Tranh chấp tồn kho | Câu lệnh giữ chỗ nguyên tử + test nhiều luồng |
 | Mất sự kiện khi lỗi | Event Publication Registry của Spring Modulith |
 | Đổi hợp đồng giữa chừng làm vỡ người khác | Chốt hợp đồng tuần 0, đổi chữ ký phải báo cả nhóm |
