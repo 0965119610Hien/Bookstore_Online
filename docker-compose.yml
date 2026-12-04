@@ -1,13 +1,12 @@
 services:
   postgres:
-    image: postgres:16
+    build:
+      context: .
+      dockerfile: Dockerfile.db
+    image: bookstore-db:dev
     container_name: bookstore-db
-    environment:
-      POSTGRES_DB: bookstore
-      POSTGRES_USER: bookstore
-      POSTGRES_PASSWORD: bookstore
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"   # cổng máy chủ bị chiếm (vd có PostgreSQL cài sẵn) thì đặt DB_PORT=5433
     volumes:
       - bookstore-data:/var/lib/postgresql/data
 
