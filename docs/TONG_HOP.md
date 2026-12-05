@@ -248,12 +248,14 @@ Cung cấp: `PurchaseVerifierPort`, `OrderStatsPort`, `OrderFulfillmentPort`, s�
 ### Phần 4: Dev 4 (`delivery`, `payment`, `dashboard`)
 Cung cấp: `CashStatsPort`. Cần: sự kiện `Order*`, `OrderFulfillmentPort` (Dev 3), các `*StatsPort` (Dev 2, 3).
 
-- [ ] Delivery: tạo khi nghe `OrderConfirmed` (kèm shipperId, ảnh chụp địa chỉ, tiền COD); đóng khi nghe `OrderRejected/Cancelled/Failed`
-- [ ] Shipper: xem đơn được giao (chỉ của mình), nhận hàng đi giao, giao xong, khách trả (bắt buộc lý do); mỗi thao tác gọi `OrderFulfillmentPort` trong cùng giao dịch
-- [ ] Payment: tạo `PENDING` khi `OrderConfirmed`, `COLLECTED` khi `OrderDelivered`, `VOIDED` khi `OrderCancelled` (đã xác nhận)/`OrderReturned`/`OrderFailed`, `REMITTED` khi Sales xác nhận nhận tiền
-- [ ] `PaymentMethod` (Strategy) với `CashPaymentMethod`; `CashStatsPort` (tiền shipper chưa nộp)
-- [ ] Dashboard (Admin): doanh thu, đơn theo trạng thái, sách bán chạy, tồn thấp, tiền chưa nộp, gọi qua các `StatsPort`
-- [ ] Test: shipper không xem được đơn của shipper khác, trả hàng không có lý do bị từ chối
+- [x] Delivery: tạo khi nghe `OrderConfirmed` (kèm shipperId, ảnh chụp địa chỉ, tiền COD); đóng khi nghe `OrderCancelled` (đơn đã xác nhận) và `OrderFailed`. Không cần nghe `OrderRejected`: đơn bị từ chối khi còn PENDING nên chưa có chuyến giao
+- [x] Shipper: xem đơn được giao (chỉ của mình), nhận hàng đi giao, giao xong, khách trả (bắt buộc lý do); mỗi thao tác gọi `OrderFulfillmentPort` trong cùng giao dịch
+- [x] Payment: tạo `PENDING` khi `OrderConfirmed`, `COLLECTED` khi `OrderDelivered`, `VOIDED` khi `OrderCancelled` (đã xác nhận)/`OrderReturned`/`OrderFailed`, `REMITTED` khi Sales xác nhận nhận tiền
+- [x] `PaymentMethod` (Strategy) với `CashPaymentMethod`; `CashStatsPort` (tiền shipper chưa nộp)
+- [x] Dashboard (Admin): doanh thu, đơn theo trạng thái, sách bán chạy, tồn thấp, số đầu sách, tiền chưa nộp, gọi qua các `StatsPort` (`OrderStatsPort`, `CashStatsPort`, `BookStatsPort`, `StockStatsPort`)
+- [x] Test: shipper không xem được đơn của shipper khác, trả hàng không có lý do bị từ chối
+
+Chi tiết API, mã lỗi, dữ liệu mẫu: `docs/DELIVERY_PAYMENT.md`.
 
 ### Mốc tích hợp
 1. **Phần 1 xong xác thực:** mọi người có `CurrentUser` và role để kiểm quyền.
