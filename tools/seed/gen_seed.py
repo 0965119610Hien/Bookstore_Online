@@ -170,6 +170,9 @@ REASONS = {"RETURNED": "Khách không nhận hàng, đổi ý", "FAILED": "Khôn
 NOTES = ["Giao giờ hành chính", "Gọi trước khi giao", None, None, "Gói quà giúp mình", None]
 orders, items, history, deliveries, payments = [], [], [], [], []
 shippers = ["shipper", "shipper2"]
+# Shipper demo (shipper@bookstore.vn) nhận cả đơn khách trả (13) và đơn bị hủy sau xác nhận (15), để đăng nhập là thấy
+# đủ 6 trạng thái giao hàng; shipper2 vẫn có đơn chờ lấy, đang giao, đã giao và tiền đang giữ.
+SHIPPER_OF = {13: "shipper", 15: "shipper"}
 for n, (cust, final, d) in enumerate(SCENARIOS, start=1):
     oid = uid("order", n)
     lines = pick(1 + n % 3, n)
@@ -185,7 +188,7 @@ for n, (cust, final, d) in enumerate(SCENARIOS, start=1):
     if t_done < 0.01: t_done = 0.01
     if t_ship <= t_done: t_ship = round(t_done + 0.05, 3)
     staff = "sales" if n % 2 else "sales2"
-    shipper = shippers[n % 2]
+    shipper = SHIPPER_OF.get(n, shippers[n % 2])
     status = {"CANCELLED_STAFF": "CANCELLED", "CANCELLED_CUSTOMER": "CANCELLED"}.get(final, final)
     confirmed = final in ("CONFIRMED", "SHIPPING", "DELIVERED", "RETURNED", "FAILED", "CANCELLED_STAFF")
     shipped = final in ("SHIPPING", "DELIVERED", "RETURNED", "FAILED")

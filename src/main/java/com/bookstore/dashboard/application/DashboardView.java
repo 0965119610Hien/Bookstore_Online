@@ -14,10 +14,11 @@ import java.util.UUID;
  * @param ordersByStatus số đơn hiện có theo từng trạng thái (toàn bộ, không theo kỳ), đủ 8 trạng thái
  * @param bestSellers    sách bán chạy trong kỳ, nhiều nhất trước
  * @param cash           tiền COD: đang ở chỗ shipper (hiện tại) và đã nộp về trong kỳ
+ * @param stock          đầu sách và sách sắp hết hàng (hiện tại, không theo kỳ)
  * @param generatedAt    thời điểm lấy số liệu
  */
 public record DashboardView(Range range, Revenue revenue, Map<String, Long> ordersByStatus,
-                            List<BestSeller> bestSellers, Cash cash, Instant generatedAt) {
+                            List<BestSeller> bestSellers, Cash cash, Stock stock, Instant generatedAt) {
 
     /**
      * @param from  ngày đầu (tính cả), theo giờ Việt Nam
@@ -35,4 +36,17 @@ public record DashboardView(Range range, Revenue revenue, Map<String, Long> orde
                        List<ShipperCash> outstandingByShipper) {}
 
     public record ShipperCash(UUID shipperId, long count, long amount) {}
+
+    /**
+     * @param activeBooks       số đầu sách đang bán
+     * @param hiddenBooks       số đầu sách đã ẩn (ngừng bán)
+     * @param lowStockThreshold ngưỡng: sách đang bán có số bán được nhỏ hơn hoặc bằng ngưỡng là sắp hết
+     * @param lowStockCount     tổng số sách sắp hết (kể cả hết hẳn)
+     * @param lowStock          các sách sắp hết, ít nhất trước, tối đa {@code top} cuốn
+     */
+    public record Stock(long activeBooks, long hiddenBooks, int lowStockThreshold, long lowStockCount,
+                        List<LowStockBook> lowStock) {}
+
+    /** {@code available = onHand - reserved} (đã trừ phần đang giữ cho đơn chưa giao). */
+    public record LowStockBook(UUID bookId, String title, int onHand, int reserved, int available) {}
 }

@@ -64,7 +64,7 @@ Email shipper: FE gọi `GET /api/staff/shippers` (ordering, chỉ shipper đang
 
 | Method | URL | Trả về |
 |---|---|---|
-| GET | `/api/admin/dashboard?from&to&top` | `DashboardView`. `from`, `to` dạng `yyyy-MM-dd`, tính cả hai đầu, theo giờ Việt Nam; mặc định 30 ngày gần nhất, tối đa 366 ngày. `top` (1..50, mặc định 10) giới hạn số sách bán chạy và số shipper |
+| GET | `/api/admin/dashboard?from&to&top&lowStockThreshold` | `DashboardView`. `from`, `to` dạng `yyyy-MM-dd`, tính cả hai đầu, theo giờ Việt Nam; mặc định 30 ngày gần nhất, tối đa 366 ngày. `top` (1..50, mặc định 10) giới hạn số sách bán chạy, số shipper và số sách sắp hết. `lowStockThreshold` (0..1000, mặc định 5): sách **đang bán** có số bán được (`on_hand - reserved`) nhỏ hơn hoặc bằng ngưỡng là sắp hết; sách chưa từng nhập kho tính là 0 |
 
 ### Kiểu dữ liệu
 
@@ -84,6 +84,9 @@ DashboardView       { range: { from, to, start, end, zone },
                       cash: { outstandingCount, outstandingAmount,       // đang ở chỗ shipper (hiện tại)
                               remittedCount, remittedAmount,             // đã nộp về trong kỳ
                               outstandingByShipper: [{ shipperId, count, amount }] },
+                      stock: { activeBooks, hiddenBooks,                 // số đầu sách (hiện tại)
+                               lowStockThreshold, lowStockCount,         // lowStockCount: tổng số sách sắp hết
+                               lowStock: [{ bookId, title, onHand, reserved, available }] },  // ít nhất trước, tối đa top
                       generatedAt }
 ```
 
@@ -102,6 +105,10 @@ DashboardView       { range: { from, to, start, end, zone },
 | Hợp đồng | Chủ | Dùng bởi | Ghi chú |
 |---|---|---|---|
 | `payment.CashStatsPort` | payment (Dev 4) | dashboard | `outstanding()` → `CashTotal(count, amount)` tiền COLLECTED; `outstandingByShipper(limit)` → `ShipperCash(shipperId, count, amount)[]`; `remitted(from, to)` → `CashTotal` theo `remitted_at` trong [from, to) |
+| `catalog.BookStatsPort` | catalog (Dev 2) | dashboard | `countByStatus()` → `{ACTIVE, HIDDEN}` (luôn đủ 2 khóa); `activeBookIds()` → id sách đang bán |
+| `inventory.StockStatsPort` | inventory (Dev 2) | dashboard | `lowStock(bookIds, threshold)` → `LowStockItem(bookId, onHand, reserved, available)[]`, chỉ trong các sách được hỏi, `available <= threshold`, ít nhất trước; sách chưa có dòng kho tính là 0 |
+
+Dashboard dùng thêm `ordering.OrderStatsPort` (doanh thu, đơn theo trạng thái, sách bán chạy) và `catalog.BookQueryPort` (tên sách sắp hết). Hai cổng của Dev 2 ở trên do Dev 4 đề xuất chữ ký và cài trong module của Dev 2 theo `TONG_HOP.md` mục 3 (chỉ thêm file, không sửa code có sẵn); Dev 2 là chủ.
 
 Delivery và payment **không phát sự kiện** và không phụ thuộc nhau. Delivery báo ngược cho ordering bằng `OrderFulfillmentPort` (không có `DeliveryStarted/Completed/Returned` như bản thiết kế cũ trong `BookStore_DDD.html`). Không nghe `OrderRejected`: đơn bị từ chối khi còn PENDING nên chưa có chuyến giao hay khoản thu.
 
@@ -111,11 +118,36 @@ Delivery và payment **không phát sự kiện** và không phụ thuộc nhau.
 - `V6__payment.sql`: `payment.cash_payments`, `order_id` unique, `method` chỉ `CASH`, CHECK người thu/người nhận/mốc thời gian theo trạng thái.
 - Cả hai bảng có `version` (optimistic lock). Đổi schema thì dựng lại DB dev: `docker compose down -v && docker compose up -d --build`.
 
+### Dữ liệu mẫu (V9, sinh từ `tools/seed/gen_seed.py`)
+
+Dựng DB là có sẵn, không cần thao tác gì: 19 chuyến giao, 19 khoản COD và nhật ký nộp tiền, mô phỏng đúng vòng đời 24 đơn mẫu.
+
+| Phần | Có gì |
+|---|---|
+| Chuyến giao | Đủ 6 trạng thái. `shipper@bookstore.vn` có đủ cả 6 (chờ lấy, đang giao, đã giao, khách trả, thất bại, đã hủy); `hung.le@bookstore.vn` có chờ lấy, đang giao, đã giao |
+| Tiền COD | 4 PENDING (đơn chưa giao), 3 COLLECTED (cả hai shipper đang giữ tiền), 9 REMITTED (có nhật ký `CASH_REMITTED`), 3 VOIDED |
+| Dashboard | Đơn giao trong 27 ngày gần nhất (tính theo lúc dựng DB) nên kỳ mặc định 30 ngày có doanh thu, sách bán chạy, tiền đã nộp; 6 sách đang bán sắp hết (3 chưa từng nhập, 3 còn 1 đến 3 cuốn), 2 sách đã ẩn |
+
+`CodSeedDataTest` kiểm tra dữ liệu mẫu khớp quy tắc: trạng thái đơn ↔ chuyến giao ↔ tiền, đúng shipper và số tiền, mỗi khoản đã nộp có đúng một nhật ký, mọi màn hình của Dev 4 đều có dữ liệu.
+
+### Test tay (sau khi dựng lại DB)
+
+Dựng lại DB để có dữ liệu mẫu mới nhất: `docker compose down -v && docker compose up -d --build`, rồi `mvn clean spring-boot:run` (`clean` để Flyway không gặp file migration tên cũ trong `target/`) và `npm run dev` ở frontend.
+
+| Đăng nhập | Trang | Kiểm tra |
+|---|---|---|
+| `shipper@bookstore.vn` / `Shipper@123` | `/shipper/deliveries` | Đủ 6 trạng thái, lọc theo trạng thái. Mở chuyến "Chờ lấy hàng": Nhận hàng → Giao xong; chuyến "Đang giao": Khách trả bắt buộc lý do |
+| `hung.le@bookstore.vn` / `Shipper@123` | `/shipper/deliveries` | Chỉ thấy chuyến của mình; mở link chuyến của shipper khác → không tìm thấy |
+| `sales@bookstore.vn` / `Sales@123` | `/staff/payments` | Hai shipper đang giữ tiền; xác nhận nộp một khoản và cả lô; khoản đã nộp không chọn được |
+| `sales@bookstore.vn` | `/staff/orders` | Xác nhận đơn chờ, chọn shipper → shipper đó thấy chuyến mới; đánh dấu thất bại → chuyến thất bại, tiền hủy, kho hoàn |
+| `admin@bookstore.vn` / `Admin@123` | `/admin` | Doanh thu, đơn theo trạng thái, sách bán chạy, tiền shipper đang giữ, thẻ "Sách và tồn kho" (đang bán / đã ẩn / sắp hết); đổi khoảng ngày |
+| `customer@bookstore.vn` / `Customer@123` | Trang sách, `/account/orders` | Đặt đơn rồi đi hết luồng trên; chỉ đánh giá được sau khi đơn đã giao |
+
 ## 5. Còn lại / giới hạn đã biết
 
-- **Chờ Dev 2:** tồn kho thấp và số đầu sách trên dashboard cần `inventory.StockStatsPort` và `catalog.BookStatsPort` (chưa có). Dashboard chưa có các khối này, không dùng số giả.
 - Listener chạy sau khi giao dịch của ordering commit, trong giao dịch riêng, có thể chạy lại (Event Publication Registry) nên đều idempotent. Nếu sự kiện đóng (hủy, thất bại, trả) tới khi chưa có chuyến giao/khoản thu, hoặc trạng thái lệch, listener chỉ ghi log WARN; đơn hàng vẫn là nguồn sự thật (shipper bấm nhận hàng sẽ bị ordering từ chối).
 - `OrderDelivered` tới trước `OrderConfirmed` (listener mở khoản thu đang chờ chạy lại): payment mở và ghi COLLECTED ngay để tiền shipper giữ không mất dấu.
 - Shipper chưa xem được danh sách sách trong đơn (chuyến giao không chụp dòng đơn); cần thì xin ordering thêm cổng đọc.
 - `ordersByStatus` là số hiện tại, không theo kỳ (`OrderStatsPort.countByStatus()` không nhận khoảng thời gian).
-- Test: domain JUnit thuần; `DeliveryPersistenceIntegrationTest`, `PaymentPersistenceIntegrationTest` (`@DataJpaTest` + Testcontainers); controller `@WebMvcTest`; tích hợp `DeliveryApiIntegrationTest`, `PaymentApiIntegrationTest`, `DashboardApiIntegrationTest`, và toàn luồng `CodFulfillmentFlowIntegrationTest`.
+- Danh sách sách sắp hết lấy id sách đang bán từ catalog rồi hỏi kho theo danh sách đó (không JOIN chéo schema); phù hợp quy mô hiện tại (hàng nghìn đầu sách).
+- Test: domain JUnit thuần; `DeliveryPersistenceIntegrationTest`, `PaymentPersistenceIntegrationTest` (`@DataJpaTest` + Testcontainers); controller `@WebMvcTest`; tích hợp `DeliveryApiIntegrationTest`, `PaymentApiIntegrationTest`, `DashboardApiIntegrationTest`, `DashboardStockIntegrationTest` (hai cổng thống kê của Dev 2 và khối tồn kho), toàn luồng `CodFulfillmentFlowIntegrationTest` (gồm kiểm tra tồn kho: nhận hàng chốt xuất, khách trả/giao thất bại nhập lại, hủy nhả giữ chỗ; khách chỉ đánh giá được sau khi giao), và `CodSeedDataTest` cho dữ liệu mẫu.
