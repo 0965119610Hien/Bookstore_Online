@@ -82,6 +82,20 @@ class CodFulfillmentFlowIntegrationTest extends CodIntegrationTestBase {
         return n.asLong();
     }
 
+    /** Tồn kho hiện tại của sách trong đơn (API kho của NVBH): [onHand, reserved]. */
+    int[] stock(User staff, PlacedOrder order) throws Exception {
+        var s = bodyOf(getJson("/api/staff/inventory/" + order.bookId(), staff.token()).andExpect(status().isOk()));
+        return new int[] {s.get("onHand").asInt(), s.get("reserved").asInt()};
+    }
+
+    /** Khách đánh giá dòng đơn đầu tiên. */
+    org.springframework.test.web.servlet.ResultActions review(PlacedOrder order) throws Exception {
+        var lineId = bodyOf(getJson("/api/orders/" + order.id(), order.customerToken()).andExpect(status().isOk()))
+                .get("lines").get(0).get("id").asText();
+        return postJson("/api/account/reviews/order-items/" + lineId, order.customerToken(),
+                Map.of("rating", 5, "comment", "Giao nhanh, sách đẹp"));
+    }
+
     // ---------------------------------------------------------------- luồng chính
 
     @Test
@@ -93,6 +107,8 @@ class CodFulfillmentFlowIntegrationTest extends CodIntegrationTestBase {
 
         // 1. NVBH xác nhận → chuyến giao AWAITING_PICKUP, khoản thu PENDING = tổng đơn
         var c = confirm(staff, shipper, placeOrder());
+        // kho: đơn 1 cuốn trên sách 5 cuốn → đang giữ 1, chưa xuất
+        assertThat(stock(staff, c.order())).containsExactly(5, 1);
         getJson(delivery(c.deliveryId()), shipper.token())
                 .andExpect(jsonPath("$.status").value("AWAITING_PICKUP"))
                 .andExpect(jsonPath("$.orderNo").value(c.order().orderNo()))
@@ -111,11 +127,15 @@ class CodFulfillmentFlowIntegrationTest extends CodIntegrationTestBase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("IN_TRANSIT"));
         assertThat(orderStatus(staff, c.order())).isEqualTo("SHIPPING");
         assertThat(payment(staff, c.paymentId()).get("status").asText()).isEqualTo("PENDING");
+        assertThat(stock(staff, c.order())).as("nhận hàng thì chốt xuất kho").containsExactly(4, 0);
+        review(c.order()).andExpect(status().is4xxClientError()); // chưa giao thì chưa được đánh giá
 
         // 3. Giao xong → đơn DELIVERED, tiền COLLECTED do chính shipper này giữ
         postJson(delivery(c.deliveryId()) + "/deliver", shipper.token(), null)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DELIVERED"));
         assertThat(orderStatus(staff, c.order())).isEqualTo("DELIVERED");
+        assertThat(stock(staff, c.order())).as("giao xong thì kho giữ nguyên").containsExactly(4, 0);
+        review(c.order()).andExpect(status().isCreated());
         awaitPayment(staff, c.paymentId(), "COLLECTED");
         assertThat(payment(staff, c.paymentId()).get("collectedBy").asText()).isEqualTo(shipper.id().toString());
         getJson("/api/staff/payments/outstanding", staff.token())
@@ -160,9 +180,11 @@ class CodFulfillmentFlowIntegrationTest extends CodIntegrationTestBase {
                 .andExpect(status().isBadRequest());
         assertThat(orderStatus(staff, c.order())).isEqualTo("SHIPPING");
 
+        assertThat(stock(staff, c.order())).containsExactly(4, 0);
         postJson(delivery(c.deliveryId()) + "/return", shipper.token(), Map.of("reason", "Sách bị rách bìa"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("RETURNED"));
         assertThat(orderStatus(staff, c.order())).isEqualTo("RETURNED");
+        assertThat(stock(staff, c.order())).as("khách trả thì nhập lại kho").containsExactly(5, 0);
         awaitPayment(staff, c.paymentId(), "VOIDED");
         postJson("/api/staff/payments/" + c.paymentId() + "/remit", staff.token(), null)
                 .andExpect(status().isUnprocessableEntity());
@@ -181,6 +203,7 @@ class CodFulfillmentFlowIntegrationTest extends CodIntegrationTestBase {
         await().atMost(WAIT).pollInterval(Duration.ofMillis(100)).untilAsserted(() ->
                 getJson(delivery(c.deliveryId()), shipper.token()).andExpect(jsonPath("$.status").value("FAILED")));
         awaitPayment(staff, c.paymentId(), "VOIDED");
+        assertThat(stock(staff, c.order())).as("giao thất bại thì nhập lại kho").containsExactly(5, 0);
         postJson(delivery(c.deliveryId()) + "/deliver", shipper.token(), null)
                 .andExpect(status().isUnprocessableEntity());
     }
@@ -200,6 +223,7 @@ class CodFulfillmentFlowIntegrationTest extends CodIntegrationTestBase {
         postJson(delivery(c.deliveryId()) + "/pick-up", shipper.token(), null)
                 .andExpect(status().isUnprocessableEntity());
         assertThat(orderStatus(staff, c.order())).isEqualTo("CANCELLED");
+        assertThat(stock(staff, c.order())).as("hủy trước khi xuất thì nhả phần đang giữ").containsExactly(5, 0);
     }
 
     @Test
