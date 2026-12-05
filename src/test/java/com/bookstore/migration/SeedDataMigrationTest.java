@@ -47,6 +47,8 @@ class SeedDataMigrationTest {
             assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class)).as(table).isPositive();
         }
         assertThat(jdbc.queryForObject("SELECT count(*) FROM catalog.books", Long.class)).isEqualTo(100);
+        // Trang cửa hàng không có ảnh bìa trông như dữ liệu lỗi
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM catalog.books WHERE cover_url IS NULL", Long.class)).isZero();
         // Hàng đợi sự kiện của Spring Modulith phải trống, nếu không sự kiện sẽ bị phát lại khi khởi động
         assertThat(jdbc.queryForObject("SELECT count(*) FROM public.event_publication", Long.class)).isZero();
     }
