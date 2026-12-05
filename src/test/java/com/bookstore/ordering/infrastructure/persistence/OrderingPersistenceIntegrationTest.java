@@ -28,7 +28,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Chạy Flyway thật (V4) và ddl-auto=validate trên PostgreSQL 16, nên cũng kiểm tra entity khớp migration. */
+/** Chạy Flyway thật (V3) và ddl-auto=validate trên PostgreSQL 16, nên cũng kiểm tra entity khớp migration. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({PostgresTestcontainer.class, JpaOrderRepository.class, JpaCartRepository.class, JpaOrderNumberGenerator.class,
@@ -55,6 +55,16 @@ class OrderingPersistenceIntegrationTest {
         return id;
     }
 
+    /** Sách thật trong catalog.books, vì dòng giỏ và dòng đơn có FK tới đó. */
+    UUID book() {
+        var id = UUID.randomUUID();
+        var code = id.toString().substring(0, 13);
+        jdbc.update("""
+                insert into catalog.books (id, isbn, title, slug, price, created_at, updated_at)
+                values (?, ?, 'Sách kiểm thử', ?, 85000, now(), now())""", id, code, "sach-" + code);
+        return id;
+    }
+
     @BeforeEach
     void setUp() {
         staff = new Actor(account("SALES_STAFF"), ActorRole.SALES_STAFF);
@@ -62,7 +72,7 @@ class OrderingPersistenceIntegrationTest {
 
     Order newOrder(UUID customer, UUID book, int qty) {
         var lines = List.of(OrderLine.of(book, "Dế Mèn phiêu lưu ký", 85_000, qty),
-                OrderLine.of(UUID.randomUUID(), "Tắt đèn", 60_000, 1));
+                OrderLine.of(book(), "Tắt đèn", 60_000, 1));
         return Order.place(OrderId.newId(), numbers.next(T0), customer, lines,
                 new ShippingAddress("Nguyễn Văn A", "0905123456", "12 Lê Duẩn, Đà Nẵng"), 30_000, "ghi chú", T0);
     }
@@ -74,7 +84,7 @@ class OrderingPersistenceIntegrationTest {
 
     @Test
     void order_round_trip_with_lines_history_and_version() {
-        var order = newOrder(account("CUSTOMER"), UUID.randomUUID(), 2);
+        var order = newOrder(account("CUSTOMER"), book(), 2);
         orders.save(order);
 
         var loaded = reload(order);
@@ -97,7 +107,7 @@ class OrderingPersistenceIntegrationTest {
 
     @Test
     void stale_version_is_rejected() {
-        var order = newOrder(account("CUSTOMER"), UUID.randomUUID(), 1);
+        var order = newOrder(account("CUSTOMER"), book(), 1);
         orders.save(order);
         var first = reload(order);
         em.clear();
@@ -114,8 +124,8 @@ class OrderingPersistenceIntegrationTest {
     @Test
     void cart_items_are_added_changed_and_removed() {
         var customer = account("CUSTOMER");
-        var bookA = UUID.randomUUID();
-        var bookB = UUID.randomUUID();
+        var bookA = book();
+        var bookB = book();
         var cart = Cart.createFor(customer, T0);
         cart.addItem(bookA, 1, T0);
         cart.addItem(bookB, 2, T0);
@@ -142,7 +152,7 @@ class OrderingPersistenceIntegrationTest {
     void stale_cart_is_rejected_instead_of_overwriting() {
         var customer = account("CUSTOMER");
         var cart = Cart.createFor(customer, T0);
-        cart.addItem(UUID.randomUUID(), 1, T0);
+        cart.addItem(book(), 1, T0);
         carts.save(cart);
         em.flush();
         em.clear();
@@ -150,7 +160,7 @@ class OrderingPersistenceIntegrationTest {
         var tabA = carts.findByCustomerId(customer).orElseThrow();
         em.clear();
         var tabB = carts.findByCustomerId(customer).orElseThrow();
-        tabA.addItem(UUID.randomUUID(), 2, T0.plusSeconds(1)); // updated_at đổi → version tăng
+        tabA.addItem(book(), 2, T0.plusSeconds(1)); // updated_at đổi → version tăng
         carts.save(tabA);
         em.flush();
         em.clear();
@@ -165,7 +175,7 @@ class OrderingPersistenceIntegrationTest {
     @Test
     void queries_purchase_verifier_and_stats() {
         var customer = account("CUSTOMER");
-        var book = UUID.randomUUID();
+        var book = book();
         var shipper = account("SHIPPER");
         var delivered = newOrder(customer, book, 3);
         delivered.confirm(staff, shipper, T0);

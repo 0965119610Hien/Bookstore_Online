@@ -13,32 +13,27 @@ Nguồn đối chiếu: [Backend CLAUDE.md](../CLAUDE.md), [thiết kế và ph�
 
 ## 1. Database và thiết kế
 
-- [x] Viết SQL tạo đủ 10 bảng trong [V3 Catalog](../src/main/resources/db/migration/V3__catalog.sql), [V5 Inventory](../src/main/resources/db/migration/V5__inventory.sql) và [V8 Review](../src/main/resources/db/migration/V8__review.sql).
+- [x] Viết SQL tạo đủ 10 bảng trong [V2 Catalog](../src/main/resources/db/migration/V2__catalog.sql), [V4 Inventory](../src/main/resources/db/migration/V4__inventory.sql) và [V7 Review](../src/main/resources/db/migration/V7__review.sql).
 - [x] Chốt aggregate root và optimistic locking. `Book`, `Author`, `Publisher`, `Category`, `StockItem` và `Review` có `version int NOT NULL DEFAULT 0`. Hai bảng liên kết Catalog, lượt giữ chỗ và sổ biến động dùng ràng buộc và giao dịch tương ứng.
 - [x] Chốt xuất thủ công và điều chỉnh kho. `MANUAL_OUT`, `ADJUST_IN`, `ADJUST_OUT` thay cho cách ghi `ADJUST` chưa rõ chiều. `quantity` luôn dương; `SALE_OUT` dành cho chốt xuất theo đơn.
-- [x] Chốt cách chống hoàn kho lặp. V5 có `restocked_at` cho lượt giữ chỗ `COMMITTED`. Đã thử mẫu cập nhật có điều kiện với hai giao dịch đồng thời và thử rollback dấu hoàn, số tồn và dòng sổ. Việc nối mẫu này vào `StockReservationPort` nằm ở Giai đoạn 3.
+- [x] Chốt cách chống hoàn kho lặp. V4 có `restocked_at` cho lượt giữ chỗ `COMMITTED`. Đã thử mẫu cập nhật có điều kiện với hai giao dịch đồng thời và thử rollback dấu hoàn, số tồn và dòng sổ. Việc nối mẫu này vào `StockReservationPort` nằm ở Giai đoạn 3.
 - [x] Rà soát PK, FK `ON DELETE RESTRICT`, unique, check, index và kiểu dữ liệu. SQL ngăn danh mục chọn chính nó làm cha. DBML đã khớp tên bảng, cột và FK, gồm `version` và unique `(order_id, book_id)`.
-- [x] Kiểm thử Flyway `migrate` và `validate` đủ V1–V9 trên PostgreSQL 16.16 trống. Các ca ràng buộc Catalog, Inventory và Review đều qua.
-- [x] Chuẩn bị và thử [script nâng cấp DB dev](DEV2_CAP_NHAT_SCHEMA.sql) trên DB test baseline V9. Dữ liệu cũ được giữ. Lượt hoàn khớp với sổ cũ nhận lại thời điểm hoàn. Dữ liệu `ADJUST` mơ hồ hoặc `RETURN_IN` trùng làm giao dịch rollback. Sau nâng cấp, cấu trúc bảng, ràng buộc và index Dev 2 khớp DB tạo mới.
+- [x] Kiểm thử Flyway `migrate` và `validate` đủ V0–V8 trên PostgreSQL 16.16 trống. Các ca ràng buộc Catalog, Inventory và Review đều qua.
+- [x] Chuẩn bị và thử script nâng cấp DB dev (đã bỏ ngày 05/12/2026, nay dựng lại DB, xem mục dưới) trên DB test baseline V8. Dữ liệu cũ được giữ. Lượt hoàn khớp với sổ cũ nhận lại thời điểm hoàn. Dữ liệu `ADJUST` mơ hồ hoặc `RETURN_IN` trùng làm giao dịch rollback. Sau nâng cấp, cấu trúc bảng, ràng buộc và index Dev 2 khớp DB tạo mới.
 
 ### Quyết định bàn giao Backend
 
 - Khi hoàn kho, đánh dấu bằng điều kiện `status = 'COMMITTED' AND restocked_at IS NULL`. Chỉ cộng tồn và ghi `RETURN_IN` cho lượt vừa đánh dấu. Phần ghi giữ cùng giao dịch với Ordering và cập nhật `stock_items.version` nhất quán với JPA.
-- V8 giữ unique theo dòng đơn, điểm 1–5 và thông tin ẩn bắt buộc. Khi hiện lại, Backend xóa `hidden_*` và lưu lý do cùng người thao tác qua `AuditLogger`. Điểm sách tính trên review `VISIBLE`.
+- V7 giữ unique theo dòng đơn, điểm 1–5 và thông tin ẩn bắt buộc. Khi hiện lại, Backend xóa `hidden_*` và lưu lý do cùng người thao tác qua `AuditLogger`. Điểm sách tính trên review `VISIBLE`.
 - Quy tắc danh mục nhiều cấp vẫn cần kiểm tra chu trình trong Catalog Backend. Hai FK từ Ordering sang sách sẽ phối hợp với Dev 3 ở Giai đoạn 6.
 
-### Cập nhật DB local đã tạo 10 bảng trước khi chốt schema
+### Cập nhật DB local
 
-DB `bookstore` local trên máy này đã chạy script nâng cấp. Đã kiểm tra đủ 10 bảng, cột `restocked_at` và cột `version` trên cả ba bảng tác giả, NXB và danh mục.
+Dự án chưa deploy và cố định 10 file migration (V0..V8 schema, V9 dữ liệu mẫu), nên đổi schema thì sửa thẳng file V rồi dựng lại DB dev, không viết script nâng cấp (script nâng cấp cũ đã bỏ, ngày 05/12/2026):
 
-Với DB khác đã tạo 10 bảng từ bản V3/V5/V8 cũ, dùng PowerShell từ thư mục Backend để chạy script một lần và giữ dữ liệu. DB được tạo từ V1–V9 bản hiện tại đã có schema mới.
-
-```powershell
-docker cp docs/DEV2_CAP_NHAT_SCHEMA.sql bookstore-db:/tmp/dev2_update_schema.sql
-docker exec bookstore-db psql -U bookstore -d bookstore -v ON_ERROR_STOP=1 -1 -f /tmp/dev2_update_schema.sql
 ```
-
-Nếu script báo dữ liệu kho cần đối soát, giao dịch rollback toàn bộ. Đối chiếu các dòng cũ trước khi chạy lại. Flyway baseline V9 sẽ không áp dụng lại V3/V5/V8 khi khởi động Backend.
+docker compose down -v && docker compose up -d --build
+```
 
 ## 2. Catalog
 
@@ -78,7 +73,7 @@ Kết quả gồm **14 ca Backend** cho Inventory, Catalog và kiến trúc, c�
 
 ### Backend
 
-- [x] Tạo domain, use case và persistence adapter cho tạo, sửa, đọc theo sách và kiểm duyệt trên bảng V8 hiện tại. JPA dùng `version` để tránh ghi đè khi sửa cùng bản ghi.
+- [x] Tạo domain, use case và persistence adapter cho tạo, sửa, đọc theo sách và kiểm duyệt trên bảng V7 hiện tại. JPA dùng `version` để tránh ghi đè khi sửa cùng bản ghi.
 - [x] Xác thực khách từ `CurrentUser` và lấy sách từ `PurchaseVerifierPort.findDeliveredLine`. Chỉ khách sở hữu dòng đơn đã giao được đánh giá, mỗi dòng một lần. Chỉ chủ đánh giá được sửa.
 - [x] Công khai đánh giá `VISIBLE`. Admin và nhân viên bán hàng xem, lọc, ẩn hoặc hiện lại kèm lý do và người thao tác. Khi hiện lại, dọn các trường `hidden_*` và ghi nhật ký lý do. Chủ đánh giá vẫn có thể sửa nội dung đã ẩn, giữ nguyên trạng thái kiểm duyệt.
 - [x] Kiểm thử đơn chưa giao, dòng đơn của khách khác, đánh giá trùng, hai request tạo đồng thời, điểm ngoài 1–5 và điểm thập phân, sửa trái quyền, phân quyền và kiểm duyệt. **17 ca Backend** qua, gồm Review, Catalog, Inventory, Spring Modulith và ArchUnit.
@@ -119,11 +114,11 @@ Kết quả gồm **14 ca Backend** cho Inventory, Catalog và kiến trúc, c�
 
 ## 6. Tích hợp với Dev 1, Dev 3 và Dev 4
 
-- [ ] **Dev 1 và Dev 3.** Chuẩn bị fixture sách/kho thật, chuyển adapter sách/kho sang PostgreSQL và dọn cấu hình `fake-ports`. Kiểm tra quyền chung nếu có thêm đường dẫn công khai.
-- [ ] **Dev 3.** Cập nhật fixture Ordering, phối hợp bật hai FK sách trong V4 và kiểm thử giỏ hàng, đặt đơn, từ chối và hủy đơn bằng dữ liệu thật.
-- [ ] **Dev 3.** Gắn form Review vào từng dòng đơn `DELIVERED`. Chốt cách đưa kết quả `OrderStatsPort.bestSellers` ra API công khai và nối mục sách bán chạy trên trang chủ.
+- [x] **Dev 1 và Dev 3.** Chuẩn bị fixture sách/kho thật, chuyển adapter sách/kho sang PostgreSQL và dọn cấu hình `fake-ports`. Kiểm tra quyền chung nếu có thêm đường dẫn công khai. *(Dev 3: xóa `ordering/infrastructure/fake` và `@Profile("!fake-ports")`; fixture test `IntegrationTestBase.createBookInStock`/`hideBook`; dữ liệu mẫu 100 sách + kho trong `V9__seed_data.sql`. Không thêm đường dẫn công khai mới: `/api/books/best-sellers` nằm dưới `GET /api/books/**`.)*
+- [x] **Dev 3.** Cập nhật fixture Ordering, phối hợp bật hai FK sách trong V3 và kiểm thử giỏ hàng, đặt đơn, từ chối và hủy đơn bằng dữ liệu thật. *(`fk_cart_items_book`, `fk_order_items_book` trong V3; `OrderingFlowIntegrationTest` kiểm tra giữ/nhả/xuất kho, sách ẩn và thiếu tồn trên sách thật.)*
+- [x] **Dev 3.** Gắn form Review vào từng dòng đơn `DELIVERED`. Chốt cách đưa kết quả `OrderStatsPort.bestSellers` ra API công khai và nối mục sách bán chạy trên trang chủ. *(Ordering mở `GET /api/books/best-sellers?limit&days`, ghép tên/slug/bìa/giá qua `BookQueryPort` và tồn qua `StockReservationPort`, bỏ sách ẩn; xem `ORDERING.md`. FE: `OrderReviews` ở chi tiết đơn, mục "Sách bán chạy" ở trang chủ.)*
 - [ ] **Dev 4.** Chốt chữ ký `BookStatsPort`, `StockStatsPort`, cách đếm đầu sách và tiêu chí tồn thấp. Cài hai cổng ở Dev 2 rồi cùng Dev 4 nối dashboard.
-- [ ] **Dev 4.** Cập nhật fixture COD. Thử shipper nhận hàng để chốt xuất, giao xong để khách đánh giá và ghi nhận khách trả để hoàn kho. Thử riêng ca nhân viên bán hàng đánh dấu giao thất bại và kiểm tra tồn đã được hoàn.
+- [ ] **Dev 4.** Cập nhật fixture COD *(Dev 3 đã chuyển `CodIntegrationTestBase` sang sách thật 5 cuốn/đơn, test delivery/payment/dashboard vẫn xanh; Dev 4 xác nhận và thêm kiểm tra tồn)*. Thử shipper nhận hàng để chốt xuất, giao xong để khách đánh giá và ghi nhận khách trả để hoàn kho. Thử riêng ca nhân viên bán hàng đánh dấu giao thất bại và kiểm tra tồn đã được hoàn.
 
 ## 7. Nghiệm thu và chuẩn bị PR
 

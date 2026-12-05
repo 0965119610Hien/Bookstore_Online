@@ -107,9 +107,9 @@ Delivery và payment **không phát sự kiện** và không phụ thuộc nhau.
 
 ## 4. Lưu trữ
 
-- `V6__delivery.sql`: `delivery.deliveries`, `order_id` unique, FK sang `ordering.orders` và `identity.accounts`, CHECK cho trạng thái và mốc thời gian theo trạng thái (RETURNED phải có lý do...).
-- `V7__payment.sql`: `payment.cash_payments`, `order_id` unique, `method` chỉ `CASH`, CHECK người thu/người nhận/mốc thời gian theo trạng thái.
-- Cả hai bảng có `version` (optimistic lock). DB dev tạo trước khi có V6/V7 thì cập nhật theo `docs/CAP_NHAT_DB_V6_V7.md` (thêm bảng, giữ dữ liệu; hoặc dựng lại từ đầu).
+- `V5__delivery.sql`: `delivery.deliveries`, `order_id` unique, FK sang `ordering.orders` và `identity.accounts`, CHECK cho trạng thái và mốc thời gian theo trạng thái (RETURNED phải có lý do...).
+- `V6__payment.sql`: `payment.cash_payments`, `order_id` unique, `method` chỉ `CASH`, CHECK người thu/người nhận/mốc thời gian theo trạng thái.
+- Cả hai bảng có `version` (optimistic lock). Đổi schema thì dựng lại DB dev: `docker compose down -v && docker compose up -d --build`.
 
 ## 5. Còn lại / giới hạn đã biết
 

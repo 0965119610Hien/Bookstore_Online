@@ -27,7 +27,7 @@ Maven: **không cài**, luôn dùng `.\mvnw.cmd` thay cho `mvn` (lần đầu n�
 ```powershell
 cd E:\KTPM\Bookstore_Online\Be
 docker compose down -v          # xóa DB cũ nếu có (bỏ qua nếu làm lần đầu)
-docker compose up -d --build    # build Dockerfile.db, chạy V1..V9 tạo bảng
+docker compose up -d --build    # build Dockerfile.db, chạy V0..V8 tạo bảng, V9 nạp dữ liệu mẫu
 docker ps                       # thấy bookstore-db, cổng 5432
 ```
 

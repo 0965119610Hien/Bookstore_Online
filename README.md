@@ -15,14 +15,14 @@ mvn test                    # gồm kiểm tra ranh giới module (Spring Moduli
 
 | Phần | Người | Module | Migration |
 |---|---|---|---|
-| 1 | Dev 1 | shared, identity, profile (+ khung dự án, CI) | V1, V2, V9 |
-| 2 | Dev 2 | catalog, inventory, review | V3, V5, V8 |
-| 3 | Dev 3 | ordering | V4 |
-| 4 | Dev 4 | delivery, payment, dashboard | V6, V7 |
+| 1 | Dev 1 | shared, identity, profile (+ khung dự án, CI) | V0, V1, V8 |
+| 2 | Dev 2 | catalog, inventory, review | V2, V4, V7 |
+| 3 | Dev 3 | ordering | V3 |
+| 4 | Dev 4 | delivery, payment, dashboard | V5, V6 |
 
 ## Quy ước
 - Package: `com.bookstore.<module>.{domain|application|infrastructure|web}`. Gốc package module chứa hợp đồng công khai (cổng, sự kiện, DTO snapshot); package con là nội bộ.
 - Module chỉ gọi nhau qua cổng ở gốc package hoặc qua sự kiện miền. Entity JPA chỉ giữ `UUID` của module khác.
 - Phụ thuộc đồng bộ chỉ đi một chiều: catalog, identity, profile → inventory → ordering → review. Chiều ngược lại đi bằng sự kiện.
-- Migration V1-V9 đã đặt sẵn tên. Sau lần merge đầu, thay đổi schema bằng file mới `V<yyyyMMddHHmm>__mo_ta.sql`.
+- Migration cố định **10 file**: `V0`..`V8` là schema của từng module (theo hướng FK), `V9__seed_data.sql` là dữ liệu mẫu. Không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
 - Mỗi người chỉ sửa module của mình; sửa module khác qua PR để chủ module duyệt (`.github/CODEOWNERS`).

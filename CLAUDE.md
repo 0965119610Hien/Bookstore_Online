@@ -267,23 +267,27 @@ public interface OrderQueries {
 
 ## CSDL và migration
 - Mỗi module một schema PostgreSQL, FK thật kể cả chéo module, `ON DELETE RESTRICT`. Không xóa cứng sách/tài khoản, đổi `status`.
-- Migration cố định **9 file V1 đến V9** cho cả dự án, không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
+- Migration cố định **10 file**: `V0`..`V8` là schema của từng module (theo hướng FK), `V9__seed_data.sql` là dữ liệu mẫu. Không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
 - Cột enum: dùng `varchar(20)` + `CHECK (col IN (...))` thay cho kiểu enum native của PostgreSQL, để khớp `@Enumerated(EnumType.STRING)` mà không cần cấu hình thêm. (Nếu đã dùng enum native thì entity phải thêm `@JdbcTypeCode(SqlTypes.NAMED_ENUM)`.)
 - Bảng có `version int not null default 0` cho mọi aggregate root.
+- Hibernate để `ddl-auto: validate`: chỉ kiểm tra bảng/cột có và kiểu tương thích, **không** tự tạo/sửa schema. Thêm/đổi field entity thì sửa file V của module tương ứng (CHECK, FK, index viết tay), rồi dựng lại DB.
 
 ## Kiểm thử
 - Domain: unit test thuần JUnit, không Spring, không DB (vd bảng chuyển trạng thái hợp lệ/không hợp lệ của `OrderStatus`).
 - Adapter/query: `@DataJpaTest` + Testcontainers PostgreSQL, để Flyway chạy migration thật.
-- Phụ thuộc module khác chưa có: viết `Fake…Port` trong `src/test`, hoặc bean `@Profile("fake-ports")` (profile `dev` và `test` tự bật, xem `application.yml`), bỏ đi khi module thật đã merge.
+- Unit test application/web được dùng bản giả trong bộ nhớ hoặc Mockito cho cổng (chạy nhanh, không DB).
+- Test tích hợp chỉ migrate tới V8 (`spring.flyway.target=8` trong `src/test/resources/application.properties`), không có dữ liệu mẫu; `SeedDataMigrationTest` kiểm tra riêng V9.
+- Test tích hợp (`testsupport.IntegrationTestBase`) dùng **module thật**, không có cổng giả trong `src/main`: cần sách thì `createBookInStock(title, price, stock)` (tạo qua API NVBH, có tồn), `hideBook(id)`. Mỗi test tạo dữ liệu riêng, không dựa vào dữ liệu mẫu.
 - Không tắt hay nới `ModularityTests`/`LayerRulesTest` để cho qua; sửa code cho đúng ranh giới.
 
 ## Phân công và quy trình
 | Người | Module | Migration |
 |---|---|---|
-| Dev 1 | `shared`, `identity`, `profile` (+ khung dự án, CI) | V1, V2, V9 |
-| Dev 2 | `catalog`, `inventory`, `review` | V3, V5, V8 |
-| Dev 3 | `ordering` | V4 |
-| Dev 4 | `delivery`, `payment`, `dashboard` | V6, V7 |
+| Dev 1 | `shared`, `identity`, `profile` (+ khung dự án, CI) | V0, V1, V8 |
+| Dev 2 | `catalog`, `inventory`, `review` | V2, V4, V7 |
+| Dev 3 | `ordering` | V3 |
+| Dev 4 | `delivery`, `payment`, `dashboard` | V5, V6 |
+| Chung | dữ liệu mẫu | V9 |
 
 - Chỉ sửa package module của mình; sửa module khác qua PR để chủ module duyệt (`.github/CODEOWNERS`).
 - Đổi chữ ký cổng hoặc sự kiện công khai phải báo cả nhóm. Chỉ thêm, không đổi/xóa sau khi chốt.
@@ -310,7 +314,7 @@ Dòng đầu `<type>(<scope>): <mô tả>`: tiếng Việt không dấu, viết 
 
 ## Nền tảng có sẵn (Dev 1, xem `docs/TIEN_DO_DEV1.md`)
 - `CurrentUser`, JWT + `SecurityConfig` (`@EnableMethodSecurity`), bean `Clock` (UTC), `AuditLogger`, `GlobalExceptionHandler`, `@EnableSpringDataWebSupport(VIA_DTO)`.
-- Bảng `event_publication` nằm trong `V9__shared_audit.sql`.
+- Bảng `event_publication` nằm trong `V8__shared_audit.sql`.
 - `LayerRulesTest` có rule "web không phụ thuộc domain"; `archRule.failOnEmptyShould=false`.
 - Test tích hợp: `testsupport.IntegrationTestBase` (Testcontainers 1.21, hoặc `TEST_DB_URL`), profile `test`.
-- Chạy DB: `docker compose up -d --build` (dựng từ `Dockerfile.db`); Flyway `baseline-version: 9`. Tài khoản mẫu profile `dev`: xem `docs/TIEN_DO_DEV1.md`.
+- Chạy DB: `docker compose up -d --build` (dựng từ `Dockerfile.db`); Flyway `baseline-version: 9`. Tài khoản mẫu profile `dev`: xem `docs/TIEN_DO_DEV1.md`. Dữ liệu mẫu cho mọi bảng (100 sách, kho, 24 đơn đủ trạng thái, giao hàng, COD, đánh giá): `V9__seed_data.sql`, chạy khi dựng DB.

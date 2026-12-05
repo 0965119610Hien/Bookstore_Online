@@ -307,6 +307,7 @@ TableGroup shared_ctx { shared.audit_logs }
 
 // ===================== FK trong cùng module =====================
 Ref: identity.refresh_tokens.account_id > identity.accounts.id
+Ref: identity.refresh_tokens.replaced_by > identity.refresh_tokens.id
 Ref: profile.addresses.profile_id > profile.user_profiles.id
 Ref: catalog.categories.parent_id > catalog.categories.id
 Ref: catalog.books.publisher_id > catalog.publishers.id

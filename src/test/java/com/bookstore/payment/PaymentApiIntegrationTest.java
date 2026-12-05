@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Cả ứng dụng trên PostgreSQL thật, JWT thật, ordering thật (catalog, inventory vẫn là cổng giả của profile test).
+ * Cả ứng dụng trên PostgreSQL thật, JWT thật, ordering, catalog, inventory thật.
  * Bước giao hàng của shipper đi qua {@link OrderFulfillmentPort} (cổng công khai mà delivery gọi), để test payment
  * độc lập với module delivery: payment chỉ nghe sự kiện {@code Order*}.
  */

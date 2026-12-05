@@ -24,7 +24,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** Chạy Flyway thật (V6) và ddl-auto=validate trên PostgreSQL 16, nên cũng kiểm tra entity khớp migration. */
+/** Chạy Flyway thật (V5) và ddl-auto=validate trên PostgreSQL 16, nên cũng kiểm tra entity khớp migration. */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({PostgresTestcontainer.class, JpaDeliveryRepository.class, JpaDeliveryQueries.class})

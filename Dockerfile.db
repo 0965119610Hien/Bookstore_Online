@@ -6,5 +6,5 @@ ENV POSTGRES_DB=bookstore \
     POSTGRES_USER=bookstore \
     POSTGRES_PASSWORD=bookstore
 
-# Mọi *.sql trong thư mục này được chạy theo thứ tự tên file (V1, V2, ... V9), chỉ khi data dir còn trống.
+# Mọi *.sql trong thư mục này được chạy theo thứ tự tên file (V0, V1, ... V9; V9 là dữ liệu mẫu), chỉ khi data dir còn trống.
 COPY src/main/resources/db/migration/*.sql /docker-entrypoint-initdb.d/

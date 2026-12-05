@@ -1,4 +1,4 @@
--- Phần 2. Schema "inventory". Phụ thuộc identity (V1), catalog (V3) và ordering (V4).
+-- Phần 2. Schema "inventory". Phụ thuộc identity (V0), catalog (V2) và ordering (V3).
 CREATE SCHEMA IF NOT EXISTS inventory;
 
 CREATE TABLE inventory.stock_items (

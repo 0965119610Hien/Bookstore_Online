@@ -1,6 +1,6 @@
 -- Phần 4 (Dev 4). Schema "delivery": chuyến giao hàng COD của shipper.
 -- Nguồn: docs/bookstore.dbml. Enum dùng varchar + CHECK để khớp @Enumerated(STRING).
--- FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn: identity (V1), ordering (V4).
+-- FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn: identity (V0), ordering (V3).
 -- Khác dbml ban đầu (đã cập nhật dbml):
 --   order_no: ảnh chụp mã đơn từ OrderConfirmed, để shipper thấy mã đơn mà không cần gọi ordering.
 --   reason (thay return_reason): lý do khách trả (shipper ghi), hoặc lý do thất bại/hủy nhận từ sự kiện của ordering.

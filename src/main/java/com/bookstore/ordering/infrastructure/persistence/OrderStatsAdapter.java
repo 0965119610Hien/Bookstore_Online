@@ -54,7 +54,7 @@ class OrderStatsAdapter implements OrderStatsPort {
                         from OrderItemJpaEntity i join i.order o
                         where o.status = :delivered and o.deliveredAt >= :from and o.deliveredAt < :to
                         group by i.bookId
-                        order by sum(i.quantity) desc""", Object[].class)
+                        order by sum(i.quantity) desc, i.bookId""", Object[].class)
                 .setParameter("delivered", OrderStatus.DELIVERED)
                 .setParameter("from", from)
                 .setParameter("to", to)

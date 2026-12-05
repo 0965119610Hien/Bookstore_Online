@@ -37,7 +37,7 @@ public abstract class IntegrationTestBase {
 
     /**
      * Mặc định dùng Testcontainers. Môi trường không chạy được Docker-trong-Docker có thể trỏ tới một PostgreSQL
-     * trống bằng biến môi trường TEST_DB_URL (kèm TEST_DB_USER, TEST_DB_PASSWORD); Flyway vẫn migrate từ V1.
+     * trống bằng biến môi trường TEST_DB_URL (kèm TEST_DB_USER, TEST_DB_PASSWORD); Flyway vẫn migrate từ V0.
      */
     private static final String EXTERNAL_DB_URL = System.getenv("TEST_DB_URL");
 
@@ -121,5 +121,25 @@ public abstract class IntegrationTestBase {
         var email = uniqueEmail(role.toLowerCase());
         createAccount(email, role);
         return login(email, PASSWORD).get("accessToken").asText();
+    }
+
+    /** Sách thật đang bán (catalog) đã nhập {@code stock} cuốn (inventory), tạo qua API của NVBH. Trả id sách. */
+    protected UUID createBookInStock(String title, long price, int stock) throws Exception {
+        var staff = accessTokenFor("SALES_STAFF");
+        var code = UUID.randomUUID().toString().replace("-", "").substring(0, 13);
+        var id = UUID.fromString(bodyOf(postJson("/api/staff/books", staff, java.util.Map.of(
+                "isbn", code, "slug", "sach-" + code, "title", title, "price", price))
+                .andExpect(status().isCreated())).get("id").asText());
+        if (stock > 0) {
+            postJson("/api/staff/inventory/" + id + "/movements", staff, java.util.Map.of("type", "IMPORT", "quantity", stock))
+                    .andExpect(status().isCreated());
+        }
+        return id;
+    }
+
+    /** Ẩn sách (ngừng bán). */
+    protected void hideBook(UUID bookId) throws Exception {
+        putJson("/api/staff/books/" + bookId + "/visibility", accessTokenFor("SALES_STAFF"), java.util.Map.of("visible", false))
+                .andExpect(status().is2xxSuccessful());
     }
 }

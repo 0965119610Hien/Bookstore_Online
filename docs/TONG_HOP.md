@@ -166,7 +166,7 @@ Mỗi module một schema PostgreSQL, **FK thật** ở mọi nơi. Chi tiết t
 - `stock_items` cần `CHECK (on_hand >= reserved AND reserved >= 0)` (thêm trong migration). `stock_movements` chỉ thêm, không sửa.
 - `deliveries.order_id` và `cash_payments.order_id` đều `unique`; `reviews.order_item_id` `unique`.
 - FK dùng `ON DELETE RESTRICT`. Sách và tài khoản không xóa cứng mà đổi `status`.
-- **Thứ tự migration theo hướng FK:** V1 identity, V2 profile, V3 catalog, V4 ordering, V5 inventory, V6 delivery, V7 payment, V8 review, V9 shared.
+- **Thứ tự migration theo hướng FK:** V0 identity, V1 profile, V2 catalog, V3 ordering, V4 inventory, V5 delivery, V6 payment, V7 review, V8 shared; V9 dữ liệu mẫu (seed).
 
 ## 7. Cấu trúc thư mục
 
@@ -180,7 +180,7 @@ src/main/java/com/bookstore/
 │    ├─ application/      use case, facade, listener sự kiện, @Transactional
 │    ├─ infrastructure/   entity JPA, adapter repository, security (identity)
 │    └─ web/              controller, request/response DTO
-src/main/resources/db/migration/   V1 … V9
+src/main/resources/db/migration/   V0 … V9
 src/test/java/com/bookstore/architecture/   ModularityTests, LayerRulesTest
 ```
 
@@ -197,14 +197,16 @@ Lưu ý: package không thể đặt tên `interface` (từ khóa Java), nên t�
 
 | Phần | Người | Module | Migration |
 |---|---|---|---|
-| 1 | Dev 1 | `shared`, `identity`, `profile` + khung dự án, CI | V1, V2, V9 |
-| 2 | Dev 2 | `catalog`, `inventory`, `review` | V3, V5, V8 |
-| 3 | Dev 3 | `ordering` | V4 |
-| 4 | Dev 4 | `delivery`, `payment`, `dashboard` | V6, V7 |
+| 1 | Dev 1 | `shared`, `identity`, `profile` + khung dự án, CI | V0, V1, V8 |
+| 2 | Dev 2 | `catalog`, `inventory`, `review` | V2, V4, V7 |
+| 3 | Dev 3 | `ordering` | V3 |
+| 4 | Dev 4 | `delivery`, `payment`, `dashboard` | V5, V6 |
+
+`V9__seed_data.sql` (dữ liệu mẫu) dùng chung: sinh bằng script, ai đổi schema làm hỏng seed thì sửa seed trong cùng PR.
 
 ### Tuần 0: cả nhóm cùng làm
 - [ ] Chốt "hợp đồng": interface cổng (mục 3), record sự kiện (mục 4), DTO snapshot. Đặt ở gốc package của module chủ.
-- [ ] Viết SQL cho V1 đến V9 từ `bookstore.dbml` (mỗi người viết phần của mình, gộp một PR).
+- [ ] Viết SQL cho V0 đến V8 từ `bookstore.dbml` (mỗi người viết phần của mình, gộp một PR).
 - [ ] Đặt tên tài khoản thật vào `.github/CODEOWNERS`; bật bảo vệ nhánh `main` (cần 1 review, CI xanh).
 - [ ] Sau mốc này chỉ **thêm**, không đổi chữ ký cổng hoặc sự kiện mà không báo cả nhóm.
 
@@ -262,7 +264,7 @@ Cung cấp: `CashStatsPort`. Cần: sự kiện `Order*`, `OrderFulfillmentPort`
 ### Quy tắc làm việc
 - Mỗi người chỉ sửa package module của mình. Cần sửa module khác thì mở PR để chủ module duyệt (`CODEOWNERS`).
 - Phụ thuộc chưa có thì viết `Fake…Port` trong `src/test` hoặc stub `@Profile("dev")`, bỏ đi khi module thật đã merge.
-- Migration cố định **9 file V1 đến V9** cho cả dự án, không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
+- Migration cố định **10 file**: `V0`..`V8` là schema của từng module (theo hướng FK), `V9__seed_data.sql` là dữ liệu mẫu. Không thêm file mới. Dự án chưa deploy nên đổi schema thì **sửa thẳng file của module mình** (chỉ chủ module sửa), rồi dựng lại DB dev: `docker compose down -v && docker compose up -d --build`. FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn.
 - Nhánh: `feature/<module>-<mô-tả>`; PR nhỏ, CI (`mvn verify` gồm Modulith và ArchUnit) phải xanh mới merge.
 - Phần 3 nặng nhất nhưng chỉ một module. Phần 4 nhẹ hơn và dashboard làm cuối, nên Dev 4 có thể hỗ trợ Dev 3 giữa chừng.
 
