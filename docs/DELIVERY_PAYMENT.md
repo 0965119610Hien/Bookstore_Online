@@ -130,6 +130,19 @@ Dựng DB là có sẵn, không cần thao tác gì: 19 chuyến giao, 19 khoả
 
 `CodSeedDataTest` kiểm tra dữ liệu mẫu khớp quy tắc: trạng thái đơn ↔ chuyến giao ↔ tiền, đúng shipper và số tiền, mỗi khoản đã nộp có đúng một nhật ký, mọi màn hình của Dev 4 đều có dữ liệu.
 
+### Test tay (sau khi dựng lại DB)
+
+Dựng lại DB để có dữ liệu mẫu mới nhất: `docker compose down -v && docker compose up -d --build`, rồi `mvn clean spring-boot:run` (`clean` để Flyway không gặp file migration tên cũ trong `target/`) và `npm run dev` ở frontend.
+
+| Đăng nhập | Trang | Kiểm tra |
+|---|---|---|
+| `shipper@bookstore.vn` / `Shipper@123` | `/shipper/deliveries` | Đủ 6 trạng thái, lọc theo trạng thái. Mở chuyến "Chờ lấy hàng": Nhận hàng → Giao xong; chuyến "Đang giao": Khách trả bắt buộc lý do |
+| `hung.le@bookstore.vn` / `Shipper@123` | `/shipper/deliveries` | Chỉ thấy chuyến của mình; mở link chuyến của shipper khác → không tìm thấy |
+| `sales@bookstore.vn` / `Sales@123` | `/staff/payments` | Hai shipper đang giữ tiền; xác nhận nộp một khoản và cả lô; khoản đã nộp không chọn được |
+| `sales@bookstore.vn` | `/staff/orders` | Xác nhận đơn chờ, chọn shipper → shipper đó thấy chuyến mới; đánh dấu thất bại → chuyến thất bại, tiền hủy, kho hoàn |
+| `admin@bookstore.vn` / `Admin@123` | `/admin` | Doanh thu, đơn theo trạng thái, sách bán chạy, tiền shipper đang giữ, thẻ "Sách và tồn kho" (đang bán / đã ẩn / sắp hết); đổi khoảng ngày |
+| `customer@bookstore.vn` / `Customer@123` | Trang sách, `/account/orders` | Đặt đơn rồi đi hết luồng trên; chỉ đánh giá được sau khi đơn đã giao |
+
 ## 5. Còn lại / giới hạn đã biết
 
 - Listener chạy sau khi giao dịch của ordering commit, trong giao dịch riêng, có thể chạy lại (Event Publication Registry) nên đều idempotent. Nếu sự kiện đóng (hủy, thất bại, trả) tới khi chưa có chuyến giao/khoản thu, hoặc trạng thái lệch, listener chỉ ghi log WARN; đơn hàng vẫn là nguồn sự thật (shipper bấm nhận hàng sẽ bị ordering từ chối).
