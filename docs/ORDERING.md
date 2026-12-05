@@ -114,7 +114,7 @@ Catalog, inventory (Dev 2) đã có cài đặt PostgreSQL thật; profile `fake
 
 Dữ liệu mẫu nằm trong `V9__seed_data.sql`, chạy khi dựng DB (`docker compose up -d --build`); test tích hợp không nạp file này:
 - 13 tài khoản. Mật khẩu theo role: `Admin@123`, `Sales@123`, `Shipper@123`, `Customer@123` (vd `customer@bookstore.vn`, `sales@bookstore.vn`, `shipper@bookstore.vn`, `admin@bookstore.vn`). `tuan.pham@bookstore.vn` (shipper) và `khoa.do@example.com` (khách) bị khóa.
-- 100 sách crawl từ Open Library (bản tiếng Việt, có ảnh bìa). 2 sách ẩn, 3 sách chưa nhập kho (hết hàng), 3 sách gần hết.
+- 100 sách crawl từ Open Library (bản tiếng Việt), cuốn nào cũng có ảnh bìa. 14 tựa sách in cũ không có ISBN dùng mã edition Open Library (`OL…M`). 2 sách ẩn, 3 sách chưa nhập kho (hết hàng), 3 sách gần hết.
 - 24 đơn đủ 8 trạng thái trong 27 ngày gần nhất (thời gian tính lùi từ lúc dựng DB), kèm giữ chỗ, sổ kho, chuyến giao, khoản thu COD, đánh giá khớp nhau. Giỏ của `dung.pham@example.com` có một sách đã ẩn (thử chặn đặt hàng).
 - File sinh bằng `tools/seed/gen_seed.py` (xem `tools/seed/README.md`), không sửa tay. Đổi schema làm hỏng seed thì `SeedDataMigrationTest` báo lỗi.
 

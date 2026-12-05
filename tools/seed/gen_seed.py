@@ -107,7 +107,8 @@ for b in books:
 
 emit("-- ===================== catalog =====================")
 emit("-- 100 sách crawl từ Open Library (bản tiếng Việt, https://openlibrary.org, dữ liệu mở): tên, tác giả, ISBN, NXB,")
-emit("-- năm, số trang, ảnh bìa. Giá, mô tả, thể loại do script sinh (Open Library không có giá bán VN).")
+emit("-- năm, số trang, ảnh bìa (cuốn nào cũng có). Sách in cũ không có ISBN dùng mã edition Open Library (OL...M) ở cột isbn.")
+emit("-- Giá, mô tả, thể loại do script sinh (Open Library không có giá bán VN).")
 insert("catalog.authors", ["id", "name"], [[q(AUT[a]), q(a)] for a in author_names])
 insert("catalog.publishers", ["id", "name"], [[q(PUB[p]), q(p)] for p in pub_names])
 cat_rows = []
@@ -149,8 +150,10 @@ def pick(n, seed):
         k += 1
     return out
 # Sách bán chạy rõ ràng: vài cuốn xuất hiện trong nhiều đơn đã giao
-HOT = [by_title["Nhà giả kim"], by_title["Tôi thấy hoa vàng trên cỏ xanh"], by_title["Mười người da đen nhỏ"], by_title["Đắc nhân tâm"]
-       if "Đắc nhân tâm" in by_title else by_title["Dạy con làm giàu"]]
+HOT_WANTED = ["Nhà giả kim", "Tôi thấy hoa vàng trên cỏ xanh", "Mười người da đen nhỏ", "Harry Potter và Chiếc cốc lửa",
+              "Đắc nhân tâm", "Kiêu hãnh và định kiến"]
+HOT = [by_title[t] for t in HOT_WANTED if t in by_title and by_title[t]["status"] == "ACTIVE" and by_title[t]["id"] in stock][:4]
+assert len(HOT) == 4, HOT
 ADDR_OF = {k: v[0] for k, v in ADDRESSES.items()}
 def fmt(a): return f"{a[5]}, {a[4]}, {a[3]}, {a[2]}"
 SCENARIOS = [  # (customer, final status, days ago placed, extra)
