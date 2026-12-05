@@ -6,7 +6,7 @@
 Enum account_role { ADMIN SALES_STAFF CUSTOMER SHIPPER }
 Enum account_status { ACTIVE LOCKED }
 Enum book_status { ACTIVE HIDDEN }
-Enum stock_movement_type { IMPORT SALE_OUT RETURN_IN ADJUST }
+Enum stock_movement_type { IMPORT SALE_OUT RETURN_IN MANUAL_OUT ADJUST_IN ADJUST_OUT }
 Enum reservation_status { HELD COMMITTED RELEASED }
 Enum order_status { PENDING REJECTED CANCELLED CONFIRMED SHIPPING DELIVERED RETURNED FAILED }
 Enum payment_method { CASH }
@@ -72,18 +72,21 @@ Table catalog.authors {
   id uuid [pk]
   name varchar(150) [not null]
   bio text
+  version int [not null, default: 0]
 }
 
 Table catalog.publishers {
   id uuid [pk]
   name varchar(150) [not null, unique]
+  version int [not null, default: 0]
 }
 
 Table catalog.categories {
   id uuid [pk]
-  parent_id uuid
+  parent_id uuid [note: 'CHECK parent_id <> id; kiểm tra chu trình trong nghiệp vụ']
   name varchar(100) [not null]
   slug varchar(120) [not null, unique]
+  version int [not null, default: 0]
 }
 
 Table catalog.books {
@@ -98,10 +101,11 @@ Table catalog.books {
   publish_year smallint
   pages int
   status book_status [not null, default: 'ACTIVE']
-  rating_avg numeric(2,1) [not null, default: 0, note: 'cập nhật qua sự kiện ReviewPublished']
-  rating_count int [not null, default: 0]
+  rating_avg numeric(2,1) [not null, default: 0, note: 'CHECK 0..5; điểm tổng hợp từ đánh giá VISIBLE']
+  rating_count int [not null, default: 0, note: 'CHECK >= 0; số đánh giá VISIBLE']
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
+  version int [not null, default: 0]
   indexes { title }
 }
 
@@ -119,7 +123,7 @@ Table catalog.book_categories {
 
 // ===================== inventory =====================
 Table inventory.stock_items {
-  book_id uuid [pk, note: 'tham chiếu logic tới catalog.books']
+  book_id uuid [pk, note: 'FK tới catalog.books']
   on_hand int [not null, default: 0, note: 'CHECK on_hand >= reserved AND reserved >= 0']
   reserved int [not null, default: 0]
   version int [not null, default: 0, note: 'optimistic lock']
@@ -130,17 +134,18 @@ Table inventory.stock_reservations {
   id uuid [pk]
   order_id uuid [not null]
   book_id uuid [not null]
-  quantity int [not null]
+  quantity int [not null, note: 'CHECK > 0']
   status reservation_status [not null, default: 'HELD']
   created_at timestamptz [not null]
-  indexes { order_id }
+  restocked_at timestamptz [note: 'Chỉ có khi COMMITTED; ghi cùng giao dịch cộng tồn và ghi RETURN_IN']
+  indexes { (order_id, book_id) [unique] }
 }
 
 Table inventory.stock_movements {
   id uuid [pk]
   book_id uuid [not null]
   type stock_movement_type [not null]
-  quantity int [not null, note: 'luôn dương; chiều do type quyết định']
+  quantity int [not null, note: 'CHECK > 0; tăng: IMPORT, RETURN_IN, ADJUST_IN; giảm: SALE_OUT, MANUAL_OUT, ADJUST_OUT']
   reference_type varchar(30) [note: 'ORDER | SUPPLIER_RECEIPT | MANUAL']
   reference_id varchar(64)
   note varchar(255)
@@ -267,11 +272,12 @@ Table review.reviews {
   rating smallint [not null, note: 'CHECK 1..5']
   comment text
   status review_status [not null, default: 'VISIBLE']
-  hidden_by uuid [note: 'NVBH/Admin đã ẩn']
+  hidden_by uuid [note: 'NVBH/Admin đã ẩn; HIDDEN yêu cầu đủ người ẩn, lý do và thời điểm']
   hidden_reason varchar(500)
   hidden_at timestamptz
   created_at timestamptz [not null]
   updated_at timestamptz [not null]
+  version int [not null, default: 0]
   indexes { (book_id, created_at) }
 }
 
