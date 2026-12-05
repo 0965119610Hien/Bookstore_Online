@@ -75,6 +75,7 @@ class AdminDashboardControllerTest {
                 Map.of("DELIVERED", 4L),
                 List.of(new DashboardView.BestSeller(BOOK, "Dế Mèn phiêu lưu ký", 8, 680_000)),
                 new DashboardView.Cash(3, 780_000, 1, 260_000, List.of(new DashboardView.ShipperCash(SHIPPER, 3, 780_000))),
+                new DashboardView.Stock(97, 2, 5, 1, List.of(new DashboardView.LowStockBook(BOOK, "Dế Mèn phiêu lưu ký", 3, 1, 2))),
                 Instant.parse("2026-12-04T16:30:00Z"));
     }
 
@@ -93,7 +94,7 @@ class AdminDashboardControllerTest {
 
     @Test
     void admin_gets_dashboard_json() throws Exception {
-        when(dashboard.overview(isNull(), isNull(), isNull())).thenReturn(sample());
+        when(dashboard.overview(isNull(), isNull(), isNull(), isNull())).thenReturn(sample());
         mvc.perform(get("/api/admin/dashboard").with(as("ADMIN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.range.from").value("2026-11-05"))
@@ -113,22 +114,31 @@ class AdminDashboardControllerTest {
                 .andExpect(jsonPath("$.cash.remittedCount").value(1))
                 .andExpect(jsonPath("$.cash.remittedAmount").value(260000))
                 .andExpect(jsonPath("$.cash.outstandingByShipper[0].shipperId").value(SHIPPER.toString()))
+                .andExpect(jsonPath("$.stock.activeBooks").value(97))
+                .andExpect(jsonPath("$.stock.hiddenBooks").value(2))
+                .andExpect(jsonPath("$.stock.lowStockThreshold").value(5))
+                .andExpect(jsonPath("$.stock.lowStockCount").value(1))
+                .andExpect(jsonPath("$.stock.lowStock[0].bookId").value(BOOK.toString()))
+                .andExpect(jsonPath("$.stock.lowStock[0].title").value("Dế Mèn phiêu lưu ký"))
+                .andExpect(jsonPath("$.stock.lowStock[0].onHand").value(3))
+                .andExpect(jsonPath("$.stock.lowStock[0].reserved").value(1))
+                .andExpect(jsonPath("$.stock.lowStock[0].available").value(2))
                 .andExpect(jsonPath("$.generatedAt").value("2026-12-04T16:30:00Z"));
     }
 
     @Test
-    void passes_dates_and_top() throws Exception {
-        when(dashboard.overview(any(), any(), any())).thenReturn(sample());
+    void passes_dates_top_and_low_stock_threshold() throws Exception {
+        when(dashboard.overview(any(), any(), any(), any())).thenReturn(sample());
         mvc.perform(get("/api/admin/dashboard").param("from", "2026-12-01").param("to", "2026-12-04")
-                .param("top", "5").with(as("ADMIN"))).andExpect(status().isOk());
-        verify(dashboard).overview(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), 5);
+                .param("top", "5").param("lowStockThreshold", "3").with(as("ADMIN"))).andExpect(status().isOk());
+        verify(dashboard).overview(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 4), 5, 3);
     }
 
     @Test
     void bad_date_is_400_and_invalid_range_is_422() throws Exception {
         mvc.perform(get("/api/admin/dashboard").param("from", "04/12/2026").with(as("ADMIN")))
                 .andExpect(status().isBadRequest());
-        when(dashboard.overview(any(), any(), any()))
+        when(dashboard.overview(any(), any(), any(), any()))
                 .thenThrow(new DomainException("DASHBOARD_RANGE_INVALID", "Ngày bắt đầu phải trước hoặc bằng ngày kết thúc"));
         mvc.perform(get("/api/admin/dashboard").param("from", "2026-12-05").param("to", "2026-12-01").with(as("ADMIN")))
                 .andExpect(status().isUnprocessableEntity())
