@@ -1,4 +1,4 @@
--- Phần 2. Schema "review". Phụ thuộc identity (V1), catalog (V3) và ordering (V4).
+-- Phần 2. Schema "review". Phụ thuộc identity (V0), catalog (V2) và ordering (V3).
 CREATE SCHEMA IF NOT EXISTS review;
 
 CREATE TABLE review.reviews (

@@ -6,7 +6,7 @@ Cập nhật lần cuối: 2026-12-04. **Phần việc của Dev 1 đã hoàn th
 
 | Bước | Nội dung | Trạng thái |
 |---|---|---|
-| 0 | Schema V1/V2/V9, `Dockerfile.db`, Flyway baseline | Xong |
+| 0 | Schema V0/V1/V8, `Dockerfile.db`, Flyway baseline | Xong |
 | 1 | Khung nền tảng (`Clock`, xử lý lỗi, phân trang, ArchUnit) | Xong |
 | 2 | Hợp đồng công khai (`AccountRegistered`, 2 cổng, 2 snapshot) | Xong |
 | 3 | Identity: xác thực (JWT, refresh xoay vòng, `CurrentUser`, seed) | Xong |
@@ -20,7 +20,7 @@ Cập nhật lần cuối: 2026-12-04. **Phần việc của Dev 1 đã hoàn th
 ## Chạy và kiểm tra
 
 ```
-docker compose up -d --build       # PostgreSQL dựng từ Dockerfile.db (V1..V9)
+docker compose up -d --build       # PostgreSQL dựng từ Dockerfile.db (V0..V9, V9 là dữ liệu mẫu)
 mvn spring-boot:run                # profile dev: tự tạo 4 tài khoản mẫu
 mvn verify                         # cần Docker chạy (Testcontainers); CI chạy đúng lệnh này
 ```
@@ -90,7 +90,7 @@ Phân quyền chung (`SecurityConfig`): Guest chỉ gọi `POST /auth/*` (4 đư
 ## Đã làm trong từng bước
 
 ### Bước 0. Schema và DB
-- 5 bảng: `accounts`, `refresh_tokens`, `user_profiles`, `addresses`, `audit_logs` (+ `event_publication` của Spring Modulith, nằm trong V9).
+- 5 bảng: `accounts`, `refresh_tokens`, `user_profiles`, `addresses`, `audit_logs` (+ `event_publication` của Spring Modulith, nằm trong V8).
 - Ràng buộc: email unique, CHECK role/status, token_hash unique, FK `RESTRICT`, chỉ mục duy nhất "một địa chỉ mặc định mỗi hồ sơ".
 - `Dockerfile.db` + `docker-compose.yml`; Flyway `baseline-on-migrate`, `baseline-version: 9`.
 

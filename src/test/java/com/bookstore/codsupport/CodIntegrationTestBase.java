@@ -3,7 +3,6 @@ package com.bookstore.codsupport;
 import com.bookstore.testsupport.IntegrationTestBase;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -13,14 +12,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Nền cho test tích hợp của delivery, payment, dashboard: tạo người dùng và đặt đơn COD qua API thật.
  * <p>
- * Kho giả của ordering ({@code FakeStockAdapter}, profile fake-ports) chỉ có 20 cuốn mỗi sách, giữ trong bộ nhớ và
- * dùng chung cho mọi test cùng lần chạy. Vì vậy mỗi đơn chỉ đặt <b>1 cuốn</b>, và chỉ dùng sách mà test của ordering
- * không dùng (Dế Mèn, Tắt đèn), để hai bên không giành tồn kho. Tổng tiền đọc từ giỏ, không cố định.
+ * Không còn cổng giả: mỗi đơn dùng một sách thật mới tạo (catalog) có 5 cuốn trong kho (inventory), nên các test
+ * không giành tồn kho của nhau. Đơn có 1 cuốn, tổng tiền đọc từ giỏ.
  */
 public abstract class CodIntegrationTestBase extends IntegrationTestBase {
-    public static final List<String> BOOKS = List.of(
-            "00000000-0000-0000-0000-00000000b003",   // Số đỏ, 72.000đ
-            "00000000-0000-0000-0000-00000000b005");  // Đắc nhân tâm, 120.000đ
     public static final Duration WAIT = Duration.ofSeconds(15);
     public static final String ADDRESS = "12 Lê Duẩn, Hải Châu 1, Hải Châu, Đà Nẵng";
 
@@ -45,18 +40,8 @@ public abstract class CodIntegrationTestBase extends IntegrationTestBase {
                 "district", "Hải Châu", "ward", "Hải Châu 1", "street", "12 Lê Duẩn", "isDefault", true))
                 .andExpect(status().isCreated())).get("id").asText();
 
-        String bookId = null;
-        for (var candidate : BOOKS) {
-            var added = postJson("/api/cart/items", customer.token(), Map.of("bookId", candidate, "quantity", 1))
-                    .andReturn().getResponse().getStatus();
-            if (added == 200) {
-                bookId = candidate;
-                break;
-            }
-        }
-        if (bookId == null) {
-            throw new IllegalStateException("Kho giả (FakeStockAdapter) đã hết sách dành cho test COD");
-        }
+        var bookId = createBookInStock("Số đỏ", 72_000, 5).toString();
+        postJson("/api/cart/items", customer.token(), Map.of("bookId", bookId, "quantity", 1)).andExpect(status().isOk());
         var cart = bodyOf(getJson("/api/cart", customer.token()).andExpect(status().isOk()));
         var placed = bodyOf(postJson("/api/orders", customer.token(),
                 Map.of("addressId", addressId, "expectedTotal", cart.get("total").asLong()))

@@ -7,13 +7,11 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Adapter thật. Profile fake-ports tiếp tục phục vụ ordering cho đến mốc đổi sang kho thật. */
+/** Adapter PostgreSQL của {@link com.bookstore.catalog.BookQueryPort}. */
 @Repository
-@Profile("!fake-ports")
 @Transactional(readOnly = true)
 class JpaBookQueryPort implements BookQueryPort {
     private final BookJpaRepository books;

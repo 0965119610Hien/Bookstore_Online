@@ -62,6 +62,12 @@ Vòng đời và tác động kho:
 | POST | `/api/staff/orders/{id}/fail` | `{ reason }` | `OrderDetailView` |
 | GET | `/api/staff/shippers` | – | `[{ id, email }]` (identity chưa có họ tên) |
 
+### Công khai (Guest)
+
+| Method | URL | Trả về |
+|---|---|---|
+| GET | `/api/books/best-sellers?limit&days` | `BestSellerView[]`, nhiều nhất trước. Tính trên đơn DELIVERED; bỏ sách đã ẩn. `limit` 1..20 (mặc định 8), `days` bỏ trống là mọi thời gian |
+
 ### Kiểu dữ liệu
 
 ```
@@ -70,6 +76,7 @@ CartView      { lines: Line[], totalQuantity, subtotal, shippingFee, total, free
   Line        { bookId, title, slug, coverUrl, unitPrice, quantity, lineTotal, active, availableQuantity }
 CheckoutIssue { bookId?, title?, type, message, available? }
                 type: CART_EMPTY | BOOK_UNAVAILABLE | MAX_QUANTITY_EXCEEDED | OUT_OF_STOCK | PRICE_CHANGED
+BestSellerView { bookId, title, slug, coverUrl, price, soldQuantity, availableQuantity }   (tên/giá hiện tại của catalog)
 OrderSummaryView { id, orderNo, status, total, totalQuantity, receiverName, receiverPhone, placedAt }
 OrderDetailView  { id, orderNo, customerId, status, paymentMethod, receiverName, receiverPhone, shippingAddress,
                    subtotal, shippingFee, total, note, reason, handledBy, shipperId, placedAt, confirmedAt,
@@ -101,18 +108,21 @@ Phần lớn do `GlobalExceptionHandler` của shared; `OrderingExceptionHandler
 | inventory (Dev 2) | Cài `StockReservationPort` với `@Transactional(propagation = MANDATORY)` | `reserve` cần dòng `ordering.orders` đã có (ordering đã flush) |
 | dashboard (Dev 4) | `OrderStatsPort`: `countByStatus`, `revenue(from, to)` (đơn DELIVERED theo `delivered_at`; có cả `subtotal` và `total`), `bestSellers` | |
 
-## 4. Cổng giả trong lúc chờ (profile `fake-ports`)
+## 4. Dữ liệu thật, không còn cổng giả
 
-Profile `dev` và `test` tự bật `fake-ports` (`application.yml`). Các lớp trong `ordering/infrastructure/fake` thay cho cổng của Dev 2:
-- `BookQueryPort`: 6 sách id `00000000-0000-0000-0000-00000000b001` … `b006` (b006 đã ngừng bán).
-- `StockReservationPort`: mỗi sách 20 cuốn, b004 chỉ 2 cuốn; trong bộ nhớ, không rollback theo giao dịch.
+Catalog, inventory (Dev 2) đã có cài đặt PostgreSQL thật; profile `fake-ports` và các lớp giả đã xóa. Ordering gọi thẳng `BookQueryPort` và `StockReservationPort` thật, nên sách trong giỏ/đơn phải có trong `catalog.books` (FK) và đặt đơn thì giữ kho thật.
 
-Identity và profile đã có cài đặt thật của Dev 1 (tài khoản mẫu `customer@bookstore.vn` / `Customer@123`, `sales@bookstore.vn` / `Sales@123`, `shipper@bookstore.vn` / `Shipper@123`; khách tự thêm địa chỉ ở trang hồ sơ).
+Dữ liệu mẫu nằm trong `V9__seed_data.sql`, chạy khi dựng DB (`docker compose up -d --build`); test tích hợp không nạp file này:
+- 13 tài khoản. Mật khẩu theo role: `Admin@123`, `Sales@123`, `Shipper@123`, `Customer@123` (vd `customer@bookstore.vn`, `sales@bookstore.vn`, `shipper@bookstore.vn`, `admin@bookstore.vn`). `tuan.pham@bookstore.vn` (shipper) và `khoa.do@example.com` (khách) bị khóa.
+- 100 sách crawl từ Open Library (bản tiếng Việt, có ảnh bìa). 2 sách ẩn, 3 sách chưa nhập kho (hết hàng), 3 sách gần hết.
+- 24 đơn đủ 8 trạng thái trong 27 ngày gần nhất (thời gian tính lùi từ lúc dựng DB), kèm giữ chỗ, sổ kho, chuyến giao, khoản thu COD, đánh giá khớp nhau. Giỏ của `dung.pham@example.com` có một sách đã ẩn (thử chặn đặt hàng).
+- File sinh bằng `tools/seed/gen_seed.py` (xem `tools/seed/README.md`), không sửa tay. Đổi schema làm hỏng seed thì `SeedDataMigrationTest` báo lỗi.
 
-**Khi catalog, inventory merge, xóa lớp giả tương ứng** (để cả hai thì Spring báo trùng bean); khi đủ thì bỏ hai dòng `group` trong `application.yml`.
+Test tích hợp tạo sách thật bằng `IntegrationTestBase.createBookInStock(title, price, stock)` (qua API của NVBH) và `hideBook(id)`; mỗi test dùng sách riêng nên không giành tồn của nhau. Unit test (domain, `CheckoutFacadeTest`, `OrderingControllersTest`) vẫn dùng bản giả trong bộ nhớ để chạy nhanh.
 
 ## 5. Còn lại / giới hạn đã biết
-- `V4__ordering.sql` đã có FK sang `identity.accounts` (khách, NVBH, shipper, người đổi trạng thái). FK sang `catalog.books` để comment cuối file: bỏ comment ngay trong V4 khi V3 có `catalog.books` và đã xóa `FakeBookQueryAdapter` (sách giả không có trong bảng đó). Dự án cố định 9 file migration, chưa deploy nên sửa thẳng file.
+- `V3__ordering.sql` có FK sang `identity.accounts` (khách, NVBH, shipper, người đổi trạng thái) và `catalog.books` (dòng giỏ, dòng đơn). Dự án cố định 10 file migration (V0..V8 schema, V9 dữ liệu mẫu), chưa deploy nên sửa thẳng file rồi dựng lại DB.
 - Ràng buộc DB làm lưới an toàn cho quy tắc domain: số lượng 1..10, `total = subtotal + shipping_fee`, mỗi sách một dòng đơn, có shipper từ CONFIRMED trở đi, DELIVERED phải có `delivered_at`.
 - `ShipperView` chỉ có email: muốn hiện họ tên thì identity/profile cần thêm trường vào `ShipperSnapshot` (chỉ thêm).
-- Test tích hợp ordering: `OrderingFlowIntegrationTest` kế thừa `IntegrationTestBase` (JWT, địa chỉ thật); `OrderingPersistenceIntegrationTest` dùng `@DataJpaTest` + Testcontainers.
+- Test tích hợp ordering: `OrderingFlowIntegrationTest` kế thừa `IntegrationTestBase` (JWT, địa chỉ, sách, kho thật; kiểm tra cả giữ/nhả/xuất kho và bán chạy); `OrderingPersistenceIntegrationTest` dùng `@DataJpaTest` + Testcontainers.
+- FE: đơn DELIVERED hiện form đánh giá từng dòng (`OrderLineReviewForm` của Dev 2); trang chủ có mục "Sách bán chạy".

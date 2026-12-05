@@ -1,6 +1,6 @@
 -- Phần 3 (Dev 3). Schema "ordering": giỏ hàng, đơn hàng, dòng đơn, lịch sử trạng thái.
 -- Nguồn: docs/bookstore.dbml. Enum dùng varchar + CHECK để khớp @Enumerated(STRING).
--- FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn: identity (V1) đã có; catalog (V3) xem cuối file.
+-- FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn: identity (V0), catalog (V2).
 -- Khác dbml ban đầu (đã cập nhật dbml):
 --   orders.shipper_id: shipper NVBH chọn khi xác nhận, để kiểm tra đúng shipper khi delivery gọi OrderFulfillmentPort.
 --   carts.version: giỏ là aggregate root, hai tab cùng sửa giỏ thì bản lưu sau bị từ chối thay vì ghi đè.
@@ -27,7 +27,8 @@ CREATE TABLE ordering.cart_items (
     quantity int  NOT NULL,
     CONSTRAINT uq_cart_items_cart_book UNIQUE (cart_id, book_id),
     CONSTRAINT ck_cart_items_quantity  CHECK (quantity BETWEEN 1 AND 10), -- tối đa 10 cuốn/đầu sách (Limits.MAX_QUANTITY_PER_BOOK)
-    CONSTRAINT fk_cart_items_cart      FOREIGN KEY (cart_id) REFERENCES ordering.carts (id) ON DELETE RESTRICT
+    CONSTRAINT fk_cart_items_cart      FOREIGN KEY (cart_id) REFERENCES ordering.carts (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_cart_items_book      FOREIGN KEY (book_id) REFERENCES catalog.books (id)  ON DELETE RESTRICT
 );
 
 -- ===================== đơn hàng =====================
@@ -83,7 +84,8 @@ CREATE TABLE ordering.order_items (
     CONSTRAINT ck_order_items_unit_price CHECK (unit_price >= 0),
     CONSTRAINT ck_order_items_quantity   CHECK (quantity BETWEEN 1 AND 10),
     CONSTRAINT ck_order_items_line_total CHECK (line_total = unit_price * quantity),
-    CONSTRAINT fk_order_items_order      FOREIGN KEY (order_id) REFERENCES ordering.orders (id) ON DELETE RESTRICT
+    CONSTRAINT fk_order_items_order      FOREIGN KEY (order_id) REFERENCES ordering.orders (id) ON DELETE RESTRICT,
+    CONSTRAINT fk_order_items_book       FOREIGN KEY (book_id)  REFERENCES catalog.books (id)   ON DELETE RESTRICT
 );
 -- (order_id, book_id) unique cũng phục vụ tìm dòng theo đơn, không cần index order_id riêng.
 
@@ -106,9 +108,3 @@ CREATE TABLE ordering.order_status_history (
 );
 
 CREATE INDEX ix_status_history_order ON ordering.order_status_history (order_id);
-
--- ===================== FK sang catalog.books: CHƯA BẬT =====================
--- V3 chưa có bảng catalog.books, và trong lúc chờ ordering dùng sách giả (FakeBookQueryAdapter) không có trong
--- bảng đó. Khi Dev 2 đã có catalog.books và đã xóa FakeBookQueryAdapter, bỏ comment hai dòng dưới (ngay trong file này).
--- ALTER TABLE ordering.cart_items  ADD CONSTRAINT fk_cart_items_book  FOREIGN KEY (book_id) REFERENCES catalog.books (id) ON DELETE RESTRICT;
--- ALTER TABLE ordering.order_items ADD CONSTRAINT fk_order_items_book FOREIGN KEY (book_id) REFERENCES catalog.books (id) ON DELETE RESTRICT;

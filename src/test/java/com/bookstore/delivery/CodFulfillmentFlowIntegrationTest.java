@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * Toàn luồng COD qua API thật của cả 4 module (ordering, delivery, payment, dashboard), theo TONG_HOP mục 9:
  * khách đặt → NVBH xác nhận → shipper nhận hàng, giao xong → NVBH xác nhận nộp tiền → Admin xem số liệu,
- * cùng các nhánh khách trả, giao thất bại, hủy sau xác nhận. Chỉ catalog, inventory còn là cổng giả (profile test).
+ * cùng các nhánh khách trả, giao thất bại, hủy sau xác nhận. Không còn cổng giả: catalog, inventory cũng thật.
  * <p>
  * DB dùng chung với test khác nên số liệu dashboard so chênh lệch trước/sau.
  */

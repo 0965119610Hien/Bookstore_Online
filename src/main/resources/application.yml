@@ -3,11 +3,6 @@ spring:
     name: bookstore
   profiles:
     default: dev
-    group:
-      # TẠM: dev và test kéo theo cổng giả catalog, inventory của ordering cho tới khi Dev 2 có cài đặt thật
-      # (xem com.bookstore.ordering.infrastructure.fake). Bỏ hai dòng này khi đã đủ.
-      dev: fake-ports
-      test: fake-ports
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/bookstore}
     username: ${DB_USER:bookstore}
@@ -22,8 +17,8 @@ spring:
     enabled: true
     locations: classpath:db/migration
     create-schemas: true
-    # DB dựng bằng Dockerfile.db đã chạy sẵn V1..V9; Flyway coi đó là mốc gốc, chỉ chạy file từ V10 trở đi.
-    # DB trống (không qua Docker) vẫn được Flyway migrate đủ từ V1.
+    # DB dựng bằng Dockerfile.db đã chạy sẵn V0..V9 (V9 là dữ liệu mẫu); Flyway coi đó là mốc gốc, chỉ chạy file từ V10 trở đi.
+    # DB trống (không qua Docker) vẫn được Flyway migrate đủ từ V0. Test dừng ở V8 (src/test/resources/application.properties).
     baseline-on-migrate: true
     baseline-version: 9
 

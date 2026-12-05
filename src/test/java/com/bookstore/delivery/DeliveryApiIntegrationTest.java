@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * Cả ứng dụng trên PostgreSQL thật, JWT thật, ordering thật (catalog, inventory vẫn là cổng giả của profile test):
+ * Cả ứng dụng trên PostgreSQL thật, JWT thật, ordering, catalog, inventory thật:
  * NVBH xác nhận đơn → delivery tạo chuyến giao → shipper nhận hàng, giao xong / khách trả → đơn đổi trạng thái theo.
  */
 class DeliveryApiIntegrationTest extends CodIntegrationTestBase {

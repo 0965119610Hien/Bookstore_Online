@@ -1,6 +1,6 @@
 -- Phần 4 (Dev 4). Schema "payment": khoản thu tiền mặt (COD) của từng đơn.
 -- Nguồn: docs/bookstore.dbml. Enum dùng varchar + CHECK để khớp @Enumerated(STRING).
--- FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn: identity (V1), ordering (V4).
+-- FK chéo module chỉ trỏ tới module có số phiên bản nhỏ hơn: identity (V0), ordering (V3).
 -- Khác dbml ban đầu (đã cập nhật dbml):
 --   order_no: ảnh chụp mã đơn từ OrderConfirmed, để NVBH thấy mã đơn mà không cần gọi ordering.
 --   created_at: lúc tạo khoản thu (đơn được xác nhận).
